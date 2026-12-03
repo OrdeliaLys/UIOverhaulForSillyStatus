@@ -9,13 +9,43 @@ export function stripThinking(raw) {
     return String(raw ?? '').replace(/<think>[\s\S]*?(<\/think>|$)/gi, '').trim();
 }
 
-// One request on the user's current connection, outside the chat.
-export async function ask(ctx, system, user, responseLength = 2500) {
+// One request on the user's current connection, outside the chat. A thinking
+// model (DeepSeek V4 Pro) can spend the whole length on thinking and send back
+// nothing, which SillyTavern reports as "No message generated". When that
+// happens, ask once more with much more room.
+function isEmptyError(err) {
+    return /no message generated|empty/i.test(String(err?.message ?? err));
+}
+
+export async function askRaw(ctx, system, user, responseLength = 2500) {
     const chatCompletion = (ctx.mainApi ?? 'openai') === 'openai';
-    const raw = chatCompletion
-        ? await ctx.generateRaw({ prompt: [{ role: 'system', content: system }, { role: 'user', content: user }], responseLength })
-        : await ctx.generateRaw({ systemPrompt: system, prompt: user, responseLength });
-    return stripThinking(raw);
+    const once = (len) => chatCompletion
+        ? ctx.generateRaw({ prompt: [{ role: 'system', content: system }, { role: 'user', content: user }], responseLength: len })
+        : ctx.generateRaw({ systemPrompt: system, prompt: user, responseLength: len });
+    let raw = '';
+    try {
+        raw = await once(responseLength);
+    } catch (err) {
+        if (!isEmptyError(err)) throw err;
+    }
+    if (stripThinking(raw)) return raw;
+    const bigger = Math.min(Math.max(responseLength * 3, 8000), 16000);
+    console.warn(`[UI Overhaul] empty answer at ${responseLength} tokens; retrying with ${bigger}`);
+    try {
+        raw = await once(bigger);
+    } catch (err) {
+        if (!isEmptyError(err)) throw err;
+        raw = '';
+    }
+    if (!stripThinking(raw)) {
+        throw new Error('The AI sent back nothing, twice. Usually that means it was refused or ran out of length while thinking. ' +
+            'Try again, tone down the idea a little, or check the server window for an error.');
+    }
+    return raw;
+}
+
+export async function ask(ctx, system, user, responseLength = 2500) {
+    return stripThinking(await askRaw(ctx, system, user, responseLength));
 }
 
 // The persona in use: its avatar file, name and description. Names can

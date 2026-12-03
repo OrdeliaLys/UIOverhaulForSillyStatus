@@ -1,4 +1,4 @@
-import { ask as askAI, cut as cutText, personaInfo, BLUNT, PRONOUNS } from './ai.js';
+import { ask as askAI, askRaw, cut as cutText, personaInfo, BLUNT, PRONOUNS } from './ai.js';
 
 // Stage mode: a complete overhaul of SillyTavern's interface.
 //
@@ -636,11 +636,7 @@ export function createStage(h) {
     }
 
     async function ask(system, user, responseLength = 2500) {
-        const c = h.ctx();
-        const chatCompletion = (c.mainApi ?? 'openai') === 'openai';
-        return chatCompletion
-            ? await c.generateRaw({ prompt: [{ role: 'system', content: system }, { role: 'user', content: user }], responseLength })
-            : await c.generateRaw({ systemPrompt: system, prompt: user, responseLength });
+        return askRaw(h.ctx(), system, user, responseLength);
     }
 
     async function generatePitch(index, force = false) {
@@ -671,12 +667,7 @@ export function createStage(h) {
                 '- Make the hooks different from each other in tone and direction (for example one light, one tense, one slow-burn, one bold). Give the character a goal in each.\n' +
                 `- Address the player as "you". Use everyone's gender and pronouns exactly as the card and persona state them.\n` +
                 '- Stay true to the card; don\'t contradict it.';
-            const chatCompletion = (c.mainApi ?? 'openai') === 'openai';
-            // Room for a reasoning model's thinking plus the answer.
-            const responseLength = 2500;
-            const raw = chatCompletion
-                ? await c.generateRaw({ prompt: [{ role: 'system', content: system }, { role: 'user', content: user }], responseLength })
-                : await c.generateRaw({ systemPrompt: system, prompt: user, responseLength });
+            const raw = await askRaw(c, system, user, 2500);
             const parsed = parsePitch(raw);
             if (!parsed) {
                 console.warn('[UI Overhaul] story ideas answer:', raw);

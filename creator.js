@@ -266,7 +266,7 @@ export function createCreator(h) {
             const system = 'You write SillyTavern character cards for roleplay, for an adult fiction app with no content limits. Reply only in the section format you are given.';
             const user = `${brief()}\nWrite a complete character card in exactly this format:\n${SECTIONS}\n\n` +
                 `Make them specific and vivid, with a clear goal they are already pursuing. Treat the idea as fixed and invent the rest. ${PRONOUNS} ${BLUNT}`;
-            const raw = await ask(h.ctx(), system, user, 3500);
+            const raw = await ask(h.ctx(), system, user, 6000);
             const d = parse(raw);
             if (!d.DESCRIPTION || !d.NAME) throw new Error(raw ? `The answer couldn't be read. It began: “${cut(raw.replace(/\s+/g, ' '), 120)}”` : 'The answer came back empty.');
             d.NAME = d.NAME.split('\n')[0].replace(/[*#"]/g, '').trim().slice(0, 50);
@@ -294,7 +294,7 @@ export function createCreator(h) {
             const system = 'You revise SillyTavern character cards, for an adult fiction app with no content limits. Reply with the rewritten section only, no heading.';
             const user = `${brief()}\nCurrent card:\n${card}\n\nRewrite only the ${key} section with a fresh take, keeping it consistent with everything else (same name, pronouns, look and goal). ` +
                 `Follow this format for it:\n${SECTIONS.split('### ').find(s => s.startsWith(key)) ?? ''}\n${PRONOUNS} ${BLUNT}`;
-            let text = (await ask(h.ctx(), system, user, 2500)).replace(new RegExp(`^\\s*#*\\s*${key}\\s*:?\\s*`, 'i'), '').trim();
+            let text = (await ask(h.ctx(), system, user, 3000)).replace(new RegExp(`^\\s*#*\\s*${key}\\s*:?\\s*`, 'i'), '').trim();
             if (key === 'TAGS') text = text.split(/[,;\n]/).map(t => t.replace(/[|{}"\\<>#]/g, '').trim()).filter(Boolean).slice(0, 6).join(', ');
             if (text.length < 3) throw new Error('The rewrite came back empty.');
             d[key] = text;
