@@ -89,23 +89,44 @@ export function createDiscover(api) {
         return score;
     }
 
-    // Characters whose tags share nothing with your top tags.
+    // Characters furthest from what you usually go for. Each tag gets a
+    // "familiarity" from 0 to 1 (how much of your likes and recent play it
+    // carries). Broad tags that sit on most of the library (Female, Romance…)
+    // count for less, so a card isn't ruled out by one common tag, and cards
+    // with many detailed tags aren't punished for having more. A card's
+    // distance is 1 minus the weighted average familiarity of its tags.
     function stretchList(seed = today()) {
         const usual = usualTags();
         if (usual.size < 2) return [];
-        const top = new Set([...usual.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([t]) => t));
+        const max = Math.max(...usual.values());
+        const all = chars();
+        const df = new Map();
+        for (const { ch } of all) for (const t of new Set(api.tagNames(ch.avatar))) df.set(t, (df.get(t) ?? 0) + 1);
+        const weightOf = (t) => Math.log(1 + all.length / (df.get(t) ?? 1)); // rare tags say more
+        const familiar = (t) => Math.sqrt((usual.get(t) ?? 0) / max);         // 0 = never, 1 = your top tag
         const rand = seeded(`stretch${seed}`);
         const out = [];
-        for (const { ch, index } of chars()) {
-            const tags = api.tagNames(ch.avatar);
-            if (!tags.length || tags.some(t => top.has(t))) continue;
+        for (const { ch, index } of all) {
+            const tags = [...new Set(api.tagNames(ch.avatar))];
+            if (!tags.length) continue;
             if (api.likeCount(ch.avatar) > 0 || daysSince(ch.date_last_chat) < 14) continue;
-            const fresh = tags.filter(t => !usual.has(t));
-            if (!fresh.length) continue;
-            out.push({ index, avatar: ch.avatar, name: ch.name, fresh: fresh.slice(0, 2), score: fresh.length + (Number(ch.date_last_chat) ? 0 : 1) + rand() * 1.5 });
+            let sum = 0;
+            let weights = 0;
+            for (const t of tags) {
+                const w = weightOf(t);
+                sum += w * familiar(t);
+                weights += w;
+            }
+            const distance = 1 - sum / weights;
+            const fresh = tags.filter(t => familiar(t) < 0.25).sort((x, y) => weightOf(y) - weightOf(x));
+            if (distance < 0.55 || !fresh.length) continue;
+            out.push({
+                index, avatar: ch.avatar, name: ch.name, fresh: fresh.slice(0, 2), distance,
+                score: distance + (Number(ch.date_last_chat) ? 0 : 0.05) + rand() * 0.08,
+            });
         }
         out.sort((a, b) => b.score - a.score);
-        return out.slice(0, 8);
+        return out.slice(0, 10);
     }
 
     // ---------- character of the day ----------
