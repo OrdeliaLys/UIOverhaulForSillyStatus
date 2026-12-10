@@ -2006,3 +2006,99 @@ body.uix #uio-snack {
     font-size: 0.78em;
     text-align: center;
 }
+
+.uix-stretch-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+#uix-home .uix-stretch-head h2 {
+    margin-bottom: 10px;
+}
+
+.uix-stretch-head .uix-ghost {
+    margin-top: 12px;
+}
+
+.uix-aipicks {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.uix-usual {
+    margin: 0 0 2px;
+    padding: 10px 12px;
+    border-left: 3px solid #5ed6c4;
+    border-radius: 0 12px 12px 0;
+    background: rgba(94, 214, 196, 0.08);
+    color: var(--uix-text);
+    font-size: 0.88em;
+    line-height: 1.45;
+}
+
+.uix-usual b {
+    display: block;
+    margin-bottom: 2px;
+    color: #5ed6c4;
+    font-size: 0.8em;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.uix-aipick {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 8px 12px 8px 8px;
+    border: 1px solid var(--uix-line);
+    border-radius: 16px;
+    background: var(--uix-card);
+    color: var(--uix-text) !important;
+    text-align: left;
+}
+
+.uix-aipick-pic {
+    position: relative;
+    flex: 0 0 48px;
+    height: 62px;
+    overflow: hidden;
+    border-radius: 12px;
+}
+
+.uix-aipick-pic img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top;
+}
+
+.uix-aipick span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.uix-aipick small {
+    color: var(--uix-dim);
+    font-size: 0.82em;
+    line-height: 1.35;
+}
+
+.uix-aipick .fa-chevron-right {
+    margin-left: auto;
+    color: var(--uix-dim);
+}
+
+.uix-aipick-when {
+    color: var(--uix-dim);
+    font-size: 0.74em;
+    text-align: right;
+}

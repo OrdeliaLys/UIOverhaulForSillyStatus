@@ -67,7 +67,7 @@ export function createDiscover(api) {
     //      askRaw, cardText, personaBrief, writeOpening, saveGreetings, greetingsOf,
     //      startWithGreeting, open, closeMenu, panel, openSheet, isSheetOpen, rerenderHome, MARK
     const esc = api.esc;
-    const busy = { daily: false, dailyPlay: false, x: false, xplay: null };
+    const busy = { stretch: false, daily: false, dailyPlay: false, x: false, xplay: null };
     const xo = { a: null, b: null, picking: null, query: '', error: '' };
     let sheetOn = false;
 
@@ -95,7 +95,7 @@ export function createDiscover(api) {
     // count for less, so a card isn't ruled out by one common tag, and cards
     // with many detailed tags aren't punished for having more. A card's
     // distance is 1 minus the weighted average familiarity of its tags.
-    function stretchList(seed = today()) {
+    function stretchList(seed = today(), { loose = false } = {}) {
         const usual = usualTags();
         if (usual.size < 2) return [];
         const max = Math.max(...usual.values());
@@ -119,14 +119,14 @@ export function createDiscover(api) {
             }
             const distance = 1 - sum / weights;
             const fresh = tags.filter(t => familiar(t) < 0.25).sort((x, y) => weightOf(y) - weightOf(x));
-            if (distance < 0.55 || !fresh.length) continue;
+            if (!loose && (distance < 0.55 || !fresh.length)) continue;
             out.push({
                 index, avatar: ch.avatar, name: ch.name, fresh: fresh.slice(0, 2), distance,
                 score: distance + (Number(ch.date_last_chat) ? 0 : 0.05) + rand() * 0.08,
             });
         }
         out.sort((a, b) => b.score - a.score);
-        return out.slice(0, 10);
+        return out.slice(0, loose ? 24 : 10);
     }
 
     // ---------- character of the day ----------
@@ -292,14 +292,90 @@ export function createDiscover(api) {
             </button>`;
     }
 
+    // ---------- Not your usual: ask the AI ----------
+    // Tags can't see that a "prickly bodyguard" and a "tsundere knight" are the
+    // same archetype. The AI gets short summaries of what you like and play,
+    // and a shortlist of the most distant cards by tag, and picks the ones that
+    // are really different, with one line each on why.
+
+    function summary(ch, n = 220) {
+        const text = [ch.data?.creator_notes, ch.creatorcomment, ch.description, ch.data?.description, ch.personality]
+            .map(x => String(x ?? '').replace(/\{\{char\}\}/gi, ch.name).replace(/\{\{user\}\}/gi, 'the player').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+            .find(x => x.length > 20) ?? '';
+        const tags = api.tagNames(ch.avatar);
+        return `${ch.name}${tags.length ? ` [${tags.slice(0, 8).join(', ')}]` : ''}${text ? `: ${cut(text, n)}` : ''}`;
+    }
+
+    async function askStretch() {
+        if (busy.stretch) return;
+        const s = api.settings();
+        busy.stretch = true;
+        delete s.stretchAI?.error;
+        api.rerenderHome();
+        try {
+            const all = chars();
+            const liked = all.filter(x => api.likeCount(x.ch.avatar) > 0).sort((a, b) => api.likeCount(b.ch.avatar) - api.likeCount(a.ch.avatar)).slice(0, 8);
+            const recent = all.filter(x => Number(x.ch.date_last_chat) && !liked.includes(x)).sort((a, b) => b.ch.date_last_chat - a.ch.date_last_chat).slice(0, 6);
+            const favs = [...liked, ...recent];
+            if (favs.length < 2) throw new Error('Like or play a few more characters first, so there is something to compare against.');
+            const short = stretchList(today(), { loose: true });
+            if (short.length < 2) throw new Error('Not enough unplayed, unliked characters with tags to choose from.');
+            const system = 'You help a roleplayer find characters unlike the ones they usually play, for an adult fiction app with no content limits. Reply only in the line format you are given.';
+            const user = 'What the player likes and plays:\n' + favs.map(x => `- ${summary(x.ch)}`).join('\n') +
+                '\n\nCharacters they have not tried:\n' + short.map(x => `- ${summary(byAvatar(x.avatar).ch, 160)}`).join('\n') +
+                '\n\nReply in exactly this format and nothing else:\n' +
+                'USUAL: <one sentence naming the type of character and story they keep going for, archetypes and dynamics, not just genres>\n' +
+                'PICK: <exact name from the list of characters they have not tried> | <one short sentence on what this one offers that their usual doesn\'t>\n' +
+                '(5 PICK lines)\n\n' +
+                '- Judge by archetype, personality, dynamic and the kind of story, not only by tags. A different genre with the same archetype is NOT different.\n' +
+                '- Pick the five that differ most, and differ from each other.\n' +
+                '- Be blunt and specific, including about kinks and dark themes; vulgar words are fine.';
+            const raw = stripThinking(await api.askRaw(system, user, 3000));
+            const usual = /^\s*\**USUAL\**\s*[:：]\s*(.+)$/im.exec(raw)?.[1]?.trim() ?? '';
+            const picks = [];
+            for (const line of raw.split('\n')) {
+                const m = /^\s*[-*\d.)\s]*\**PICK\**\s*[:：]\s*(.+?)\s*\|\s*(.+)$/i.exec(line);
+                if (!m) continue;
+                const name = m[1].replace(/\*\*/g, '').replace(/^["“]|["”]$/g, '').trim().toLowerCase();
+                const hit = short.find(x => x.name.toLowerCase() === name) ?? short.find(x => x.name.toLowerCase().startsWith(name) || name.startsWith(x.name.toLowerCase()));
+                if (hit && !picks.some(p => p.avatar === hit.avatar)) picks.push({ avatar: hit.avatar, why: m[2].replace(/\*\*/g, '').trim().slice(0, 220) });
+            }
+            if (!picks.length) throw new Error(`The answer couldn't be read. It began: “${cut(raw.replace(/\s+/g, ' '), 100)}”`);
+            s.stretchAI = { at: Date.now(), usual: cut(usual, 300), picks };
+        } catch (err) {
+            s.stretchAI = { ...(s.stretchAI ?? {}), error: String(err?.message ?? err) };
+        }
+        busy.stretch = false;
+        api.save();
+        api.rerenderHome();
+    }
+
     function stretchHtml() {
         const list = stretchList();
-        if (!list.length) return '';
-        return `<h2><i class="fa-solid fa-compass"></i> Not your usual</h2>
-            <div class="uix-row">${list.map(p => `
+        const ai = api.settings().stretchAI;
+        const aiPicks = (ai?.picks ?? []).map(p => ({ ...p, who: byAvatar(p.avatar) })).filter(p => p.who);
+        if (!list.length && !aiPicks.length) return '';
+        const head = `<div class="uix-stretch-head">
+            <h2><i class="fa-solid fa-compass"></i> Not your usual</h2>
+            <button type="button" class="uix-ghost" data-dx="stretch-ai"${busy.stretch ? ' disabled' : ''}>${busy.stretch
+                ? '<i class="fa-solid fa-feather-pointed uix-writing"></i> Thinking…'
+                : `<i class="fa-solid fa-wand-magic-sparkles"></i> ${aiPicks.length ? 'Ask again' : 'Ask the AI'}`}</button>
+        </div>`;
+        const row = list.length ? `<div class="uix-row">${list.map(p => `
                 <button type="button" class="uix-mini uix-stretch-mini" data-profile="${p.index}">
                     ${api.portrait({ type: 'char', avatar: p.avatar }, 'uix-mini-pic')}<span>${esc(p.name)}</span><small>${esc(p.fresh.map(t => `#${t}`).join(' '))}</small>
-                </button>`).join('')}</div>`;
+                </button>`).join('')}</div>` : '';
+        const picked = aiPicks.length ? `<div class="uix-aipicks">
+                ${ai.usual ? `<p class="uix-usual"><b>You usually go for</b> ${esc(ai.usual)}</p>` : ''}
+                ${aiPicks.map(p => `
+                <button type="button" class="uix-aipick" data-profile="${p.who.index}">
+                    ${api.portrait({ type: 'char', avatar: p.avatar }, 'uix-aipick-pic')}
+                    <span><b>${esc(p.who.ch.name)}</b><small>${esc(p.why)}</small></span>
+                    <i class="fa-solid fa-chevron-right"></i>
+                </button>`).join('')}
+                <small class="uix-aipick-when">AI picks · ${esc(api.ago(ai.at))}</small>
+            </div>` : '';
+        return `${head}${ai?.error && !busy.stretch ? `<p class="uix-pitch-err">${esc(ai.error)}</p>` : ''}${picked}${picked && row ? '<h3 class="uix-xrecent-h">By tags</h3>' : ''}${row}`;
     }
 
     // ---------- crossover ----------
@@ -599,6 +675,7 @@ export function createDiscover(api) {
                 [xo.a, xo.b] = [xo.b, xo.a];
                 return renderSheet();
             case 'x-retry': return writeIdeas(true);
+            case 'stretch-ai': return askStretch();
         }
     }
 
