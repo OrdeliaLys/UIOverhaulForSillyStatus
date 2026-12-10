@@ -546,6 +546,7 @@ export function createStage(h) {
             row('card', 'fa-id-card', who?.type === 'group' ? 'Group settings' : 'Character card', 'Description, greeting, personality'),
             row('effects', 'fa-wand-magic-sparkles', 'Status effects', 'Open the SillyStatus panel'),
             row('cast', 'fa-people-group', 'Cast board', 'Characters met in this chat; turn them into cards'),
+            ...(h.lore ? [row('lorechat', 'fa-book-atlas', 'Lorebook from this chat', 'Keep its places, people and facts consistent')] : []),
             row('m:toggle_AN', 'fa-note-sticky', "Author's note", 'A standing note for the AI'),
             row('m:delete_mes', 'fa-trash-can', 'Delete messages', 'Pick messages to remove'),
             ...(who?.type === 'char' ? [row('m:convert_to_group', 'fa-users-rays', 'Make it a group', 'Bring more characters in')] : []),
@@ -561,6 +562,7 @@ export function createStage(h) {
             row('n:import', 'fa-file-import', 'Import a card', 'PNG, JSON, CHARX or YAML file'),
             row('n:url', 'fa-cloud-arrow-down', 'Import from a link', 'Chub, JanitorAI and other sites'),
             row('n:group', 'fa-users', 'New group', 'Several characters in one chat'),
+            row('n:lore', 'fa-book-atlas', 'Generate a lorebook', 'Races, kingdoms, places… written by the AI'),
             row('n:crossover', 'fa-code-merge', 'Crossover', 'Two characters in one story, with AI ideas'),
         ]);
     }
@@ -891,6 +893,7 @@ export function createStage(h) {
                 <button type="button" class="uix-accent-row" data-act="findpic"><i class="fa-solid fa-image"></i><span>Picture</span><b>Find one</b><i class="fa-solid fa-chevron-right"></i></button>
                 <button type="button" class="uix-icon" data-act="setpic" title="Set picture from phone"><i class="fa-solid fa-upload"></i></button>
             </div>` : ''}
+            ${h.lore ? `<button type="button" class="uix-accent-row" data-act="lorechar"><i class="fa-solid fa-book-atlas"></i><span>Lorebook</span><b>${ch.data?.extensions?.world ? esc(ch.data.extensions.world) : 'Write their world'}</b><i class="fa-solid fa-chevron-right"></i></button>` : ''}
             ${h.accents ? `<button type="button" class="uix-accent-row" data-accentfor="card:${esc(ch.avatar)}" data-accentname="${esc(ch.name)}" data-accentindex="${index}">
                 <i class="fa-solid fa-language"></i><span>Accent</span><b>${esc(h.accents.describe(h.accents.get(h.accents.keyForCard(ch.avatar))))}</b><i class="fa-solid fa-chevron-right"></i>
             </button>` : ''}
@@ -1300,6 +1303,7 @@ export function createStage(h) {
             const which = act.slice(2);
             if (which === 'ai') return h.creator?.open();
             if (which === 'crossover') return discover.openCrossover();
+            if (which === 'lore') return h.lore?.open();
             if (which === 'import') return clickId('character_import_button');
             if (which === 'url') return clickId('external_import_button');
             if (which === 'create') return openFromCharacterPanel('rm_button_create');
@@ -1323,6 +1327,12 @@ export function createStage(h) {
             case 'persona': return personaSheet();
             case 'card': closeMenu(); return openCard();
             case 'cast': return castSheet();
+            case 'lorechat': closeMenu(); return h.lore?.open({ source: 'chat' });
+            case 'lorechar': {
+                const ch = h.ctx().characters?.[profileFor];
+                closeMenu();
+                return ch && h.lore?.open({ source: 'char', avatar: ch.avatar });
+            }
             case 'accent-back': {
                 const back = accentSheetFor?.back;
                 accentSheetFor = null;
@@ -1495,6 +1505,11 @@ export function createStage(h) {
         },
         // Opening a chat from somewhere else (a classic list, a slash command)
         // goes straight to it.
+        openDrawer(drawerId) {
+            if (!state.on) return;
+            build();
+            openDrawer(drawerId);
+        },
         chatOpened() {
             if (!state.on || !els || !hasChat()) return;
             const drawer = els.sheetHead.dataset.drawer;

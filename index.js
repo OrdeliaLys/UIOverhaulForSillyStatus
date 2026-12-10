@@ -4,7 +4,7 @@
 // a per-card Like Tracker. It only adds styles and small buttons: it never
 // moves SillyTavern's own elements, so other extensions keep working.
 
-const VERSION = '2.12.0';
+const VERSION = '2.13.0';
 const MODULE = 'ui_overhaul';
 
 import { createStage } from './stage.js';
@@ -12,6 +12,7 @@ import { ask, cut, personaInfo, BLUNT, PRONOUNS } from './ai.js';
 import { createWrapped, wrappedTheme } from './wrapped.js';
 import { createAccents } from './accents.js';
 import { createCreator } from './creator.js';
+import { createLore } from './lore.js';
 
 // Stage mode's stylesheet loads only with the module, next to this file.
 (() => {
@@ -27,6 +28,10 @@ import { createCreator } from './creator.js';
     wrapCss.rel = 'stylesheet';
     wrapCss.href = new URL('./wrapped.css', import.meta.url).href;
     document.head.appendChild(wrapCss);
+    const loreCss = document.createElement('link');
+    loreCss.rel = 'stylesheet';
+    loreCss.href = new URL('./lore.css', import.meta.url).href;
+    document.head.appendChild(loreCss);
 })();
 
 const STYLES = {
@@ -370,6 +375,18 @@ const creator = createCreator({
     },
 });
 
+const lore = createLore({
+    ctx,
+    settings,
+    save,
+    escapeHtml,
+    // World Info: Stage's full-screen sheet, or SillyTavern's own drawer.
+    openWorldInfo: () => {
+        if (settings().complete) return stage.openDrawer('WI-SP-button');
+        document.querySelector('#WI-SP-button > .drawer-toggle')?.click();
+    },
+});
+
 // Settings: accents for whoever is in the current chat, plus side characters.
 function renderAccentSettings() {
     const box = document.getElementById('uio-accents');
@@ -439,6 +456,7 @@ const stage = createStage({
     paintTheme,
     accents,
     creator,
+    lore,
     like: (avatar) => setLikes(avatar, likeCount(avatar) + 1, characterByAvatar(avatar)?.name, 'tap'),
     fullImageUrl: (src) => fullImageUrl(src),
     reapply: () => {
@@ -797,6 +815,7 @@ function buildSettings() {
                 <b>Characters</b>
                 <div class="uio-presets">
                     <button type="button" class="menu_button" id="uio-generate"><i class="fa-solid fa-wand-magic-sparkles"></i> Generate a character</button>
+                    <button type="button" class="menu_button" id="uio-lore"><i class="fa-solid fa-book-atlas"></i> Generate a lorebook</button>
                     <button type="button" class="menu_button" id="uio-findpic"><i class="fa-solid fa-image"></i> Picture for this character</button>
                 </div>
                 <b>Accents</b>
@@ -845,6 +864,7 @@ function buildSettings() {
     });
     wrap.querySelector('#uio-wrap').addEventListener('click', () => wrapped.make());
     wrap.querySelector('#uio-generate').addEventListener('click', () => creator.open());
+    wrap.querySelector('#uio-lore').addEventListener('click', () => lore.open());
     wrap.querySelector('#uio-findpic').addEventListener('click', () => {
         const c = ctx();
         const ch = c.characters?.[c.characterId];

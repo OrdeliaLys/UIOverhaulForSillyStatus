@@ -1,0 +1,299 @@
+/* Lorebook generator: a full-screen sheet like the character generator,
+   reusing its .uic-* pieces. */
+
+#uil-root {
+    --c-bg: #0e0d12;
+    --c-card: #1c1a23;
+    --c-line: rgba(255, 255, 255, 0.09);
+    --c-dim: rgba(236, 232, 243, 0.6);
+    --c-accent: var(--uio-accent, #b56cff);
+    --c-soft: var(--uio-accent-soft, rgba(181, 108, 255, 0.16));
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    height: var(--uio-vh, 100dvh);
+    z-index: 8600;
+    display: none;
+    flex-direction: column;
+    background: var(--c-bg);
+    color: #ece8f3;
+}
+
+#uil-root.uil-open {
+    display: flex;
+    animation: uic-in 0.25s ease-out;
+}
+
+#uil-root * {
+    box-sizing: border-box;
+}
+
+#uil-root select.uic-in {
+    margin-bottom: 10px;
+}
+
+.uil-cat {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 18px 0 8px !important;
+    color: var(--c-accent) !important;
+}
+
+.uil-cat small {
+    color: var(--c-dim);
+    font-weight: 500;
+}
+
+/* outline rows */
+.uil-plan {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+    padding: 6px 6px 6px 4px;
+    border: 1px solid var(--c-line);
+    border-radius: 14px;
+    background: var(--c-card);
+}
+
+.uil-plan.uil-off {
+    opacity: 0.45;
+}
+
+.uil-tick,
+.uil-pin {
+    flex: 0 0 36px;
+    height: 36px;
+    border: none;
+    border-radius: 10px;
+    background: none;
+    color: var(--c-dim);
+    font-size: 1.1em;
+}
+
+.uil-tick {
+    color: var(--c-accent);
+}
+
+.uil-pin.uil-on {
+    background: var(--c-soft);
+    color: var(--c-accent);
+}
+
+.uil-plan-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.uil-plan-title {
+    width: 100%;
+    padding: 2px 0;
+    border: none;
+    border-bottom: 1px dashed transparent;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 700;
+}
+
+.uil-plan-title:focus {
+    border-bottom-color: var(--c-accent);
+    outline: none;
+}
+
+.uil-plan-text small {
+    color: var(--c-dim);
+    font-size: 0.8em;
+    line-height: 1.35;
+}
+
+.uil-add {
+    display: flex;
+    gap: 6px;
+    margin-top: 14px;
+}
+
+.uil-add .uic-in {
+    flex: 1;
+    min-width: 0;
+}
+
+.uil-add .uil-add-cat {
+    flex: 0 0 34%;
+}
+
+.uil-add .uic-ghost {
+    flex: 0 0 46px;
+    width: 46px;
+    margin: 0;
+    padding: 0;
+}
+
+.uil-wide {
+    margin-top: 10px;
+}
+
+/* written entries */
+.uil-entry {
+    margin-bottom: 6px;
+    overflow: hidden;
+    border: 1px solid var(--c-line);
+    border-radius: 14px;
+    background: var(--c-card);
+}
+
+.uil-entry.uil-expanded {
+    border-color: var(--c-accent);
+}
+
+.uil-entry-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 10px 12px;
+    border: none;
+    background: none;
+    color: inherit;
+    text-align: left;
+}
+
+.uil-entry-head span {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.uil-entry-head small {
+    overflow: hidden;
+    color: var(--c-dim);
+    font-size: 0.78em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.uil-pinned {
+    color: var(--c-accent);
+    font-size: 0.85em;
+}
+
+.uil-chev {
+    color: var(--c-dim);
+    transition: transform 0.2s;
+}
+
+.uil-expanded .uil-chev {
+    transform: rotate(180deg);
+}
+
+.uil-entry-body {
+    padding: 0 12px 12px;
+}
+
+.uil-entry-body .uic-label {
+    margin-top: 8px;
+}
+
+.uil-entry-body textarea {
+    font-size: 0.92em;
+    line-height: 1.45;
+}
+
+.uil-entry-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+
+.uil-entry-actions .uic-ghost {
+    margin: 0;
+}
+
+.uil-danger {
+    margin-left: auto !important;
+    color: #ff8a8a !important;
+}
+
+/* progress */
+.uil-bar {
+    width: 80%;
+    height: 6px;
+    margin: 12px auto 4px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--c-line);
+}
+
+.uil-bar i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--c-accent);
+    transition: width 0.4s;
+}
+
+#uil-root .uil-entry ~ .uic-busy,
+#uil-root .uic-body > .uic-busy:first-child {
+    min-height: 0;
+    padding: 18px 0 22px;
+}
+
+/* saving */
+.uil-save {
+    margin-top: 18px;
+    padding: 14px;
+    border: 1px solid var(--c-line);
+    border-radius: 18px;
+    background: var(--c-card);
+}
+
+.uil-save p {
+    margin: 0 0 10px;
+}
+
+.uil-links {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 4px 0 12px;
+}
+
+.uil-book {
+    display: grid;
+    place-items: center;
+    width: 96px;
+    height: 96px;
+    margin: 10px auto 6px;
+    border-radius: 28px;
+    background: var(--c-soft);
+    color: var(--c-accent);
+    font-size: 2.6em;
+}
+
+.uil-done-list {
+    margin: 0 0 14px;
+    padding: 0;
+    list-style: none;
+}
+
+.uil-done-list li {
+    margin: 4px 0;
+}
+
+.uil-done-list i {
+    margin-right: 6px;
+    color: #6fdc8c;
+}
+
+#uil-root .uic-chips + .uic-idea,
+#uil-root .uic-chips + select,
+#uil-root .uic-chips + p {
+    margin-top: 10px;
+}
