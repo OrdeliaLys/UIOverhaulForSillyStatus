@@ -1,3 +1,4 @@
+import { createDiscover } from './discover.js';
 import { ask as askAI, askRaw, cut as cutText, personaInfo, BLUNT, PRONOUNS } from './ai.js';
 
 // Stage mode: a complete overhaul of SillyTavern's interface.
@@ -156,9 +157,11 @@ export function createStage(h) {
             <div class="uix-home-body">
                 <h1 class="uix-greet"></h1>
                 <section class="uix-hero"></section>
+                <section class="uix-daily"></section>
                 <section class="uix-wrapbox"></section>
                 <section class="uix-liked"></section>
                 <section class="uix-suggest"></section>
+                <section class="uix-stretch"></section>
                 <div class="uix-searchbar">
                     <i class="fa-solid fa-magnifying-glass"></i>
                     <input type="search" class="uix-search" placeholder="Search the cast" autocomplete="off">
@@ -216,6 +219,7 @@ export function createStage(h) {
         els = { home, bar, backstage, sheetHead, menu, quick };
 
         for (const root of [home, bar, backstage, sheetHead, menu]) root.addEventListener('click', onClick);
+        discover.bind(home, menu);
         bindAccents();
         quick.addEventListener('click', onQuick);
         $('.uix-search', home).addEventListener('input', (e) => {
@@ -297,6 +301,13 @@ export function createStage(h) {
                 <button type="button" class="uix-mini" data-open="${e.type}:${esc(e.id)}">
                     ${portrait(e, 'uix-mini-pic')}<span>${esc(e.name)}</span><small>${esc(s.likeIcon)} ${e.likes}</small>
                 </button>`).join('')}</div>` : '';
+
+        const dailyEl = $('.uix-daily', els.home);
+        dailyEl.innerHTML = discover.dailyHtml();
+        dailyEl.hidden = !dailyEl.innerHTML.trim();
+        const stretchEl = $('.uix-stretch', els.home);
+        stretchEl.innerHTML = discover.stretchHtml();
+        stretchEl.hidden = !stretchEl.innerHTML.trim();
 
         const picks = h.likeInsights?.().picks ?? [];
         const sugEl = $('.uix-suggest', els.home);
@@ -550,6 +561,7 @@ export function createStage(h) {
             row('n:import', 'fa-file-import', 'Import a card', 'PNG, JSON, CHARX or YAML file'),
             row('n:url', 'fa-cloud-arrow-down', 'Import from a link', 'Chub, JanitorAI and other sites'),
             row('n:group', 'fa-users', 'New group', 'Several characters in one chat'),
+            row('n:crossover', 'fa-code-merge', 'Crossover', 'Two characters in one story, with AI ideas'),
         ]);
     }
 
@@ -571,6 +583,7 @@ export function createStage(h) {
     }
 
     function closeMenu() {
+        discover.sheetClosed();
         accentSheetFor = null;
         els.menu.classList.remove('uix-open', 'uix-profile-open');
         profileFor = null;
@@ -802,6 +815,7 @@ export function createStage(h) {
     function profileSheet(index) {
         const ch = h.ctx().characters?.[index];
         if (!ch) return;
+        discover.sheetClosed();
         accentSheetFor = null;
         profileFor = index;
         renderProfile();
@@ -1285,6 +1299,7 @@ export function createStage(h) {
             closeMenu();
             const which = act.slice(2);
             if (which === 'ai') return h.creator?.open();
+            if (which === 'crossover') return discover.openCrossover();
             if (which === 'import') return clickId('character_import_button');
             if (which === 'url') return clickId('external_import_button');
             if (which === 'create') return openFromCharacterPanel('rm_button_create');
@@ -1398,6 +1413,40 @@ export function createStage(h) {
         else if (backstageOpen()) els.backstage.classList.remove('uix-open');
         else if (state.view === 'chat') show('home');
         setTimeout(guardBack, 50);
+    });
+
+    // ---------- discover: character of the day, not your usual, crossover ----------
+
+    const discover = createDiscover({
+        ctx: h.ctx,
+        settings,
+        save: h.save,
+        esc,
+        likeCount: h.likeCount,
+        portrait,
+        ago,
+        tagNames,
+        pitches,
+        askRaw: (system, user, len) => askRaw(h.ctx(), system, user, len),
+        cardText,
+        personaBrief,
+        writeOpening,
+        saveGreetings,
+        greetingsOf,
+        startWithGreeting,
+        open,
+        closeMenu,
+        panel: () => els && $('.uix-menu-panel', els.menu),
+        openSheet(tall) {
+            els.menu.classList.add('uix-open');
+            if (tall) els.menu.classList.add('uix-profile-open');
+            guardBack();
+        },
+        rerenderHome() {
+            if (state.on && state.view === 'home') renderHome();
+            else state.dirty = true;
+        },
+        MARK,
     });
 
     // ---------- public ----------

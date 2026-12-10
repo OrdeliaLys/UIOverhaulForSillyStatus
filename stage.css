@@ -1681,3 +1681,328 @@ body.uix #uio-snack {
     border-radius: 14px;
     background: var(--uix-card);
 }
+
+/* ===================== Discover ===================== */
+
+.uix-daily[hidden],
+.uix-stretch[hidden] {
+    display: none;
+}
+
+.uix-daily-card {
+    margin-top: 18px;
+    padding: 14px;
+    border: 1px solid var(--uix-accent-line);
+    border-radius: 22px;
+    background:
+        radial-gradient(140% 90% at 100% 0%, var(--uix-accent-soft), transparent 60%),
+        var(--uix-card);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.uix-daily-card.uix-stretchy {
+    border-color: rgba(94, 214, 196, 0.45);
+    background:
+        radial-gradient(140% 90% at 100% 0%, rgba(94, 214, 196, 0.14), transparent 60%),
+        var(--uix-card);
+}
+
+.uix-daily-top {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+}
+
+.uix-daily-pic {
+    position: relative;
+    flex: 0 0 76px;
+    width: 76px;
+    height: 100px;
+    overflow: hidden;
+    border-radius: 16px;
+    background: var(--uix-panel);
+}
+
+.uix-daily-pic img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top;
+}
+
+.uix-daily-who {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.uix-daily-who small {
+    color: var(--uix-accent);
+    font-size: 0.74em;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.uix-stretchy .uix-daily-who small {
+    color: #5ed6c4;
+}
+
+.uix-daily-who b {
+    font-size: 1.35em;
+    font-weight: 800;
+    line-height: 1.15;
+    color: var(--uix-text);
+}
+
+.uix-daily-who span {
+    color: var(--uix-dim);
+    font-size: 0.84em;
+}
+
+.uix-daily-idea {
+    margin-top: 12px;
+}
+
+.uix-daily-idea b {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--uix-text);
+}
+
+.uix-daily-idea p {
+    margin: 0 0 6px;
+    font-size: 0.9em;
+    line-height: 1.45;
+    color: var(--uix-text);
+}
+
+.uix-daily-idea .uix-leads {
+    color: var(--uix-dim);
+}
+
+.uix-daily-card .uix-pitch-wait {
+    margin-top: 12px;
+}
+
+.uix-daily-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.uix-ghost {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 32px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--uix-line);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--uix-text) !important;
+    font-size: 0.82em !important;
+    font-weight: 600 !important;
+}
+
+.uix-ghost:disabled {
+    opacity: 0.45;
+}
+
+.uix-xbanner {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    margin-top: 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--uix-line);
+    border-radius: 18px;
+    background: var(--uix-card);
+    color: var(--uix-text) !important;
+    text-align: left;
+}
+
+.uix-xbanner b {
+    display: block;
+    font-weight: 750;
+}
+
+.uix-xbanner small {
+    color: var(--uix-dim);
+    font-size: 0.8em;
+}
+
+.uix-xbanner .fa-chevron-right {
+    margin-left: auto;
+    color: var(--uix-dim);
+}
+
+.uix-x-icon {
+    display: grid;
+    place-items: center;
+    flex: 0 0 38px;
+    height: 38px;
+    border-radius: 12px;
+    background: var(--uix-accent-soft);
+    color: var(--uix-accent);
+}
+
+.uix-stretch-mini small {
+    color: #5ed6c4 !important;
+}
+
+#uix-home .uix-stretch h2 i {
+    margin-right: 4px;
+}
+
+/* Crossover sheet */
+.uix-xpair {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    margin: 6px 0 10px;
+}
+
+.uix-xslot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    width: 120px;
+    padding: 8px;
+    border: 1px solid var(--uix-line);
+    border-radius: 18px;
+    background: var(--uix-card);
+    color: var(--uix-text) !important;
+}
+
+.uix-xslot.uix-on {
+    border-color: var(--uix-accent);
+    box-shadow: 0 0 0 2px var(--uix-accent-soft);
+}
+
+.uix-xslot b {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 0.88em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.uix-xslot-pic {
+    position: relative;
+    width: 84px;
+    height: 110px;
+    overflow: hidden;
+    border-radius: 14px;
+    background: var(--uix-panel);
+}
+
+.uix-xslot-pic img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top;
+}
+
+.uix-xslot-empty {
+    display: grid;
+    place-items: center;
+    color: var(--uix-dim);
+    font-size: 1.4em;
+}
+
+.uix-xamp {
+    color: var(--uix-accent);
+    font-size: 1.6em;
+    font-weight: 800;
+}
+
+.uix-xtools {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.uix-xsearch {
+    margin: 4px 4px 10px;
+}
+
+.uix-xgrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+    gap: 8px;
+    padding: 0 4px 12px;
+}
+
+.uix-xgrid .uix-mini {
+    width: auto;
+}
+
+.uix-xrecent-h {
+    margin: 14px 4px 6px;
+    color: var(--uix-dim);
+    font-size: 0.8em;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.uix-xrecent {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    width: 120px;
+    padding: 8px;
+    border: 1px solid var(--uix-line);
+    border-radius: 16px;
+    background: var(--uix-card);
+    color: var(--uix-text) !important;
+}
+
+.uix-xr-pic {
+    position: relative;
+    width: 46px;
+    height: 60px;
+    overflow: hidden;
+    border-radius: 10px;
+}
+
+.uix-xr-pic img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top;
+}
+
+.uix-xrecent small {
+    width: 100%;
+    overflow: hidden;
+    font-size: 0.72em;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.uix-xlead {
+    display: block;
+    margin: -2px 0 8px;
+    color: var(--uix-dim);
+    font-size: 0.78em;
+    text-align: center;
+}
