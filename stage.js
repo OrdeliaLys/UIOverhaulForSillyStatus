@@ -162,6 +162,10 @@ export function createStage(h) {
                 <section class="uix-liked"></section>
                 <section class="uix-suggest"></section>
                 <section class="uix-stretch"></section>
+                <section class="uix-findbox"><button type="button" class="uix-xbanner" data-act="findcards">
+                    <span class="uix-x-icon"><i class="fa-solid fa-compass"></i></span>
+                    <span><b>Find new cards</b><small>Picks from Chub that match your taste, plus wildcards</small></span>
+                    <i class="fa-solid fa-chevron-right"></i></button></section>
                 <div class="uix-searchbar">
                     <i class="fa-solid fa-magnifying-glass"></i>
                     <input type="search" class="uix-search" placeholder="Search the cast" autocomplete="off">
@@ -559,6 +563,7 @@ export function createStage(h) {
         sheet('Add to the cast', [
             row('n:ai', 'fa-wand-magic-sparkles', 'Generate with AI', 'Describe an idea; the AI writes the card'),
             row('n:create', 'fa-user-plus', 'New character', 'Write a card from scratch'),
+            ...(h.finder ? [row('n:find', 'fa-compass', 'Find new cards', 'Search Chub for your taste, plus wildcards')] : []),
             row('n:import', 'fa-file-import', 'Import a card', 'PNG, JSON, CHARX or YAML file'),
             row('n:url', 'fa-cloud-arrow-down', 'Import from a link', 'Chub, JanitorAI and other sites'),
             row('n:group', 'fa-users', 'New group', 'Several characters in one chat'),
@@ -1304,6 +1309,7 @@ export function createStage(h) {
             if (which === 'ai') return h.creator?.open();
             if (which === 'crossover') return discover.openCrossover();
             if (which === 'lore') return h.lore?.open();
+            if (which === 'find') return h.finder?.open();
             if (which === 'import') return clickId('character_import_button');
             if (which === 'url') return clickId('external_import_button');
             if (which === 'create') return openFromCharacterPanel('rm_button_create');
@@ -1327,6 +1333,7 @@ export function createStage(h) {
             case 'persona': return personaSheet();
             case 'card': closeMenu(); return openCard();
             case 'cast': return castSheet();
+            case 'findcards': return h.finder?.open();
             case 'lorechat': closeMenu(); return h.lore?.open({ source: 'chat' });
             case 'lorechar': {
                 const ch = h.ctx().characters?.[profileFor];

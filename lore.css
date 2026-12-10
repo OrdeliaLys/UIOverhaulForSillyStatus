@@ -1,7 +1,8 @@
 /* Lorebook generator: a full-screen sheet like the character generator,
    reusing its .uic-* pieces. */
 
-#uil-root {
+#uil-root,
+#uif-root {
     --c-bg: #0e0d12;
     --c-card: #1c1a23;
     --c-line: rgba(255, 255, 255, 0.09);
@@ -21,12 +22,14 @@
     color: #ece8f3;
 }
 
-#uil-root.uil-open {
+#uil-root.uil-open,
+#uif-root.uil-open {
     display: flex;
     animation: uic-in 0.25s ease-out;
 }
 
-#uil-root * {
+#uil-root *,
+#uif-root * {
     box-sizing: border-box;
 }
 
@@ -296,4 +299,222 @@
 #uil-root .uic-chips + select,
 #uil-root .uic-chips + p {
     margin-top: 10px;
+}
+
+/* ===================== Find new cards ===================== */
+
+.uif-search {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    border: 1px solid var(--c-line);
+    border-radius: 16px;
+    background: var(--c-card);
+}
+
+.uif-search i {
+    color: var(--c-dim);
+}
+
+.uif-search input {
+    flex: 1;
+    min-width: 0;
+    height: 46px;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    outline: none;
+}
+
+.uif-chiprow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.uif-chiprow .uic-chip {
+    margin: 0;
+}
+
+.uif-wildchip.uic-on {
+    border-color: rgba(94, 214, 196, 0.6) !important;
+    background: rgba(94, 214, 196, 0.12) !important;
+    color: #5ed6c4 !important;
+}
+
+.uif-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 0 6px;
+}
+
+.uif-tools .uic-check {
+    margin: 0 auto 0 0;
+}
+
+.uif-tools .uic-ghost {
+    margin: 0;
+}
+
+.uif-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.uif-card {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--c-line);
+    border-radius: 18px;
+    background: var(--c-card);
+}
+
+.uif-card.uif-open {
+    grid-column: 1 / -1;
+    border-color: var(--c-accent);
+}
+
+.uif-pic {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    padding: 0;
+    overflow: hidden;
+    border: none;
+    background: #000;
+}
+
+.uif-open .uif-pic {
+    aspect-ratio: 4 / 3;
+}
+
+.uif-pic img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top;
+}
+
+.uif-badge {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    max-width: calc(100% - 16px);
+    padding: 3px 8px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: rgba(14, 13, 18, 0.78);
+    color: var(--c-accent);
+    font-size: 0.7em;
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    backdrop-filter: blur(6px);
+}
+
+.uif-badge.uif-wild {
+    color: #5ed6c4;
+}
+
+.uif-badge.uif-search {
+    color: #ece8f3;
+}
+
+.uif-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px;
+}
+
+.uif-text b {
+    line-height: 1.2;
+}
+
+.uif-text > span {
+    color: var(--c-dim);
+    font-size: 0.8em;
+    line-height: 1.35;
+}
+
+.uif-text p {
+    margin: 4px 0;
+    font-size: 0.86em;
+    line-height: 1.45;
+}
+
+.uif-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.uif-tags i {
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.07);
+    color: var(--c-dim);
+    font-size: 0.7em;
+    font-style: normal;
+}
+
+.uif-link {
+    color: var(--c-accent) !important;
+    font-size: 0.82em;
+}
+
+.uif-err {
+    color: #ff8a8a;
+    font-size: 0.75em;
+}
+
+.uif-get {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 34px;
+    margin-top: auto;
+    border: 1px solid var(--c-accent);
+    border-radius: 999px;
+    background: var(--c-soft);
+    color: var(--c-accent) !important;
+    font-size: 0.82em !important;
+    font-weight: 700 !important;
+}
+
+.uif-get.uif-done {
+    border-color: rgba(111, 220, 140, 0.5);
+    background: rgba(111, 220, 140, 0.12);
+    color: #6fdc8c !important;
+}
+
+.uif-get:disabled {
+    opacity: 0.6;
+}
+
+.uif-busy {
+    padding: 30px 0 !important;
+}
+
+.uif-more {
+    margin-top: 14px;
+}
+
+.uif-foot {
+    display: block;
+    margin: 16px 0 8px;
+    color: var(--c-dim);
+    font-size: 0.72em;
+    text-align: center;
 }

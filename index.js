@@ -4,7 +4,7 @@
 // a per-card Like Tracker. It only adds styles and small buttons: it never
 // moves SillyTavern's own elements, so other extensions keep working.
 
-const VERSION = '2.13.0';
+const VERSION = '2.14.0';
 const MODULE = 'ui_overhaul';
 
 import { createStage } from './stage.js';
@@ -13,6 +13,7 @@ import { createWrapped, wrappedTheme } from './wrapped.js';
 import { createAccents } from './accents.js';
 import { createCreator } from './creator.js';
 import { createLore } from './lore.js';
+import { createFinder } from './finder.js';
 
 // Stage mode's stylesheet loads only with the module, next to this file.
 (() => {
@@ -387,6 +388,23 @@ const lore = createLore({
     },
 });
 
+const finder = createFinder({
+    ctx,
+    settings,
+    save,
+    escapeHtml,
+    likeCount,
+    tagNamesOf: (key) => tagNamesOf(key),
+    openProfile: (index) => {
+        if (!settings().complete) return ctx().selectCharacterById?.(index, { switchMenu: false });
+        stage.profile(index);
+    },
+    refresh: () => {
+        decorateAll();
+        stage.refresh('cards');
+    },
+});
+
 // Settings: accents for whoever is in the current chat, plus side characters.
 function renderAccentSettings() {
     const box = document.getElementById('uio-accents');
@@ -457,6 +475,7 @@ const stage = createStage({
     accents,
     creator,
     lore,
+    finder,
     like: (avatar) => setLikes(avatar, likeCount(avatar) + 1, characterByAvatar(avatar)?.name, 'tap'),
     fullImageUrl: (src) => fullImageUrl(src),
     reapply: () => {
@@ -815,6 +834,7 @@ function buildSettings() {
                 <b>Characters</b>
                 <div class="uio-presets">
                     <button type="button" class="menu_button" id="uio-generate"><i class="fa-solid fa-wand-magic-sparkles"></i> Generate a character</button>
+                    <button type="button" class="menu_button" id="uio-find"><i class="fa-solid fa-compass"></i> Find new cards</button>
                     <button type="button" class="menu_button" id="uio-lore"><i class="fa-solid fa-book-atlas"></i> Generate a lorebook</button>
                     <button type="button" class="menu_button" id="uio-findpic"><i class="fa-solid fa-image"></i> Picture for this character</button>
                 </div>
@@ -865,6 +885,7 @@ function buildSettings() {
     wrap.querySelector('#uio-wrap').addEventListener('click', () => wrapped.make());
     wrap.querySelector('#uio-generate').addEventListener('click', () => creator.open());
     wrap.querySelector('#uio-lore').addEventListener('click', () => lore.open());
+    wrap.querySelector('#uio-find').addEventListener('click', () => finder.open());
     wrap.querySelector('#uio-findpic').addEventListener('click', () => {
         const c = ctx();
         const ch = c.characters?.[c.characterId];
