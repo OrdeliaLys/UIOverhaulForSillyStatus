@@ -421,6 +421,182 @@ export function createStage(h) {
             likeEl.hidden = true;
         }
         renderEffects();
+        renderSpeakers();
+    }
+
+    // ---------- group chats: who speaks ----------
+    // A strip of the group's members right above the message box. Tap someone
+    // and they reply now (anything you've typed is sent first). Hold someone
+    // for more: mute, unmute, profile. The first chip switches between
+    // everyone replying on their own (Auto) and nobody replying until you
+    // pick (You pick).
+
+    let speaking = null;
+    let holdTimer = null;
+    let held = false;
+
+    const groupNow = () => {
+        const c = h.ctx();
+        return c.groupId ? c.groups?.find(x => String(x.id) === String(c.groupId)) ?? null : null;
+    };
+    const generating = () => {
+        const stop = document.getElementById('mes_stop');
+        return !!stop && getComputedStyle(stop).display !== 'none';
+    };
+
+    function speakersEl() {
+        let el = document.getElementById('uix-speakers');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'uix-speakers';
+            el.addEventListener('click', onSpeakerClick);
+            el.addEventListener('contextmenu', (e) => {
+                const b = e.target.closest('[data-spk-a]');
+                if (!b) return;
+                e.preventDefault();
+                memberSheet(b.dataset.spkA);
+            });
+            el.addEventListener('pointerdown', (e) => {
+                const b = e.target.closest('[data-spk-a]');
+                if (!b) return;
+                held = false;
+                clearTimeout(holdTimer);
+                holdTimer = setTimeout(() => {
+                    held = true;
+                    navigator.vibrate?.(15);
+                    memberSheet(b.dataset.spkA);
+                }, 450);
+            });
+            for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, () => clearTimeout(holdTimer));
+            el.addEventListener('scroll', () => clearTimeout(holdTimer), { passive: true });
+        }
+        const form = document.getElementById('send_form');
+        if (form && el.nextElementSibling !== form) form.parentElement.insertBefore(el, form);
+        return el;
+    }
+
+    function renderSpeakers() {
+        const g = groupNow();
+        const el = speakersEl();
+        if (!state.on || !g || state.view !== 'chat') {
+            if (!el.hidden) el.hidden = true;
+            if (document.body.classList.contains('uix-has-speakers')) document.body.classList.remove('uix-has-speakers');
+            return;
+        }
+        const c = h.ctx();
+        const manual = Number(g.activation_strategy) === 2;
+        const members = (g.members ?? []).map(a => ({ a, ch: c.characters?.find(x => x?.avatar === a) })).filter(m => m.ch);
+        if (el.hidden) el.hidden = false;
+        // (classList.add on a class that's already there still counts as a
+        // change for observers, so check first)
+        if (!document.body.classList.contains('uix-has-speakers')) document.body.classList.add('uix-has-speakers');
+        // Only touch the DOM when something changed: other observers watch
+        // this area, and rewriting it every time would make them loop.
+        const html = `
+            <button type="button" class="uix-spk-mode${manual ? ' uix-on' : ''}" data-spk="mode" title="${manual ? 'Nobody replies until you pick someone' : 'Characters reply on their own'}">
+                <i class="fa-solid ${manual ? 'fa-hand-pointer' : 'fa-shuffle'}"></i><span>${manual ? 'You pick' : 'Auto'}</span>
+            </button>
+            ${members.map(({ a, ch }) => {
+                const muted = (g.disabled_members ?? []).includes(a);
+                return `<button type="button" class="uix-spk${muted ? ' uix-muted' : ''}${speaking === a ? ' uix-speaking' : ''}" data-spk-a="${esc(a)}" title="${esc(ch.name)} replies now · hold for more">
+                    <span class="uix-spk-pic">${img('avatar', a)}${muted ? '<i class="fa-solid fa-volume-xmark"></i>' : ''}</span>
+                    <span class="uix-spk-name">${esc(String(ch.name).split(/\s+/)[0])}</span>
+                </button>`;
+            }).join('')}`;
+        if (el.uixHtml !== html) {
+            el.uixHtml = html;
+            el.innerHTML = html;
+        }
+    }
+
+    async function saveGroup(g) {
+        const c = h.ctx();
+        const res = await fetch('/api/groups/edit', {
+            method: 'POST',
+            headers: c.getRequestHeaders(),
+            body: JSON.stringify(g),
+        });
+        if (!res.ok) throw new Error(`SillyTavern didn't save the group (${res.status}).`);
+    }
+
+    async function speak(avatar) {
+        const c = h.ctx();
+        const index = (c.characters ?? []).findIndex(x => x?.avatar === avatar);
+        if (index < 0) return;
+        if (generating()) {
+            window.toastr?.info('Someone is still replying. Wait for them, or tap Stop.');
+            return;
+        }
+        speaking = avatar;
+        renderSpeakers();
+        try {
+            await c.generate('normal', { force_chid: index });
+        } catch (err) {
+            console.error('[UI Overhaul] speak failed', err);
+        }
+        speaking = null;
+        renderSpeakers();
+    }
+
+    async function toggleMode() {
+        const g = groupNow();
+        if (!g) return;
+        const before = g.activation_strategy;
+        const manual = Number(g.activation_strategy) === 2;
+        g.activation_strategy = manual ? 0 : 2;
+        renderSpeakers();
+        try {
+            await saveGroup(g);
+            window.toastr?.info(manual
+                ? 'Characters reply on their own again.'
+                : 'Nobody replies on their own now. Send your message, then tap who should answer.');
+        } catch (err) {
+            g.activation_strategy = before;
+            renderSpeakers();
+            window.toastr?.error(String(err?.message ?? err));
+        }
+    }
+
+    async function toggleMute(avatar) {
+        const g = groupNow();
+        if (!g) return;
+        g.disabled_members ??= [];
+        const was = g.disabled_members.includes(avatar);
+        g.disabled_members = was ? g.disabled_members.filter(a => a !== avatar) : [...g.disabled_members, avatar];
+        renderSpeakers();
+        try {
+            await saveGroup(g);
+        } catch (err) {
+            g.disabled_members = was ? [...g.disabled_members, avatar] : g.disabled_members.filter(a => a !== avatar);
+            renderSpeakers();
+            window.toastr?.error(String(err?.message ?? err));
+        }
+    }
+
+    function memberSheet(avatar) {
+        const g = groupNow();
+        const c = h.ctx();
+        const ch = c.characters?.find(x => x?.avatar === avatar);
+        if (!g || !ch) return;
+        const muted = (g.disabled_members ?? []).includes(avatar);
+        sheet(ch.name, [
+            row(`g:speak:${avatar}`, 'fa-comment', `${ch.name} replies now`, 'Anything you typed is sent first'),
+            row(`g:mute:${avatar}`, muted ? 'fa-volume-high' : 'fa-volume-xmark', muted ? 'Unmute' : 'Mute',
+                muted ? 'Lets them reply on their own again' : 'They only speak when you tap them'),
+            row(`g:profile:${avatar}`, 'fa-id-badge', 'Profile', 'Their card, story ideas and likes'),
+            row('card', 'fa-users-gear', 'Group settings', 'Add or remove characters, reply order'),
+        ]);
+    }
+
+    function onSpeakerClick(event) {
+        const b = event.target.closest('[data-spk], [data-spk-a]');
+        if (!b) return;
+        if (held) {
+            held = false;
+            return;
+        }
+        if (b.dataset.spk === 'mode') return toggleMode();
+        if (b.dataset.spkA) return speak(b.dataset.spkA);
     }
 
     function renderEffects() {
@@ -451,6 +627,7 @@ export function createStage(h) {
         state.view = view;
         setTimeout(guardBack, 0);
         document.body.classList.toggle('uix-home', view === 'home');
+        renderSpeakers();
         if (view === 'home') {
             renderHome();
             els.home.scrollTop = 0;
@@ -547,7 +724,7 @@ export function createStage(h) {
         sheet(who?.name ?? 'Chat', [
             row('m:start_new_chat', 'fa-comments', 'New chat', 'Start this story over in a fresh chat'),
             row('m:select_chat', 'fa-clock-rotate-left', 'Chat history', 'Other chats with this character'),
-            row('card', 'fa-id-card', who?.type === 'group' ? 'Group settings' : 'Character card', 'Description, greeting, personality'),
+            row('card', 'fa-id-card', who?.type === 'group' ? 'Group settings' : 'Character card', who?.type === 'group' ? 'Add or remove characters, reply order' : 'Description, greeting, personality'),
             row('effects', 'fa-wand-magic-sparkles', 'Status effects', 'Open the SillyStatus panel'),
             row('cast', 'fa-people-group', 'Cast board', 'Characters met in this chat; turn them into cards'),
             ...(h.lore ? [row('lorechat', 'fa-book-atlas', 'Lorebook from this chat', 'Keep its places, people and facts consistent')] : []),
@@ -1315,6 +1492,17 @@ export function createStage(h) {
             if (which === 'create') return openFromCharacterPanel('rm_button_create');
             if (which === 'group') return openFromCharacterPanel('rm_button_group_chats');
         }
+        if (act.startsWith('g:')) {
+            const [, what, avatar] = act.match(/^g:(\w+):(.+)$/) ?? [];
+            closeMenu();
+            if (what === 'speak') return speak(avatar);
+            if (what === 'mute') return toggleMute(avatar);
+            if (what === 'profile') {
+                const index = (h.ctx().characters ?? []).findIndex(x => x?.avatar === avatar);
+                return index >= 0 && profileSheet(index);
+            }
+            return;
+        }
         if (act.startsWith('drawer:')) {
             closeMenu();
             return openDrawer(act.slice(7));
@@ -1421,10 +1609,21 @@ export function createStage(h) {
         }
     }
 
+    // One press of Back closes one thing. Some phones (and SillyTavern's own
+    // drawers, while they animate) can deliver a second Back right after the
+    // first; that one is swallowed instead of also leaving the chat.
+    let lastBack = 0;
     window.addEventListener('popstate', () => {
+        if (!state.on) return;
+        const now = Date.now();
+        if (now - lastBack < 450) {
+            sentinel = false;
+            setTimeout(guardBack, 0);
+            return;
+        }
         if (!sentinel) return;
         sentinel = false;
-        if (!state.on) return;
+        lastBack = now;
         if (menuOpen()) closeMenu();
         else if (sheetDrawer()) toggleDrawer(sheetDrawer());
         else if (backstageOpen()) els.backstage.classList.remove('uix-open');
@@ -1488,6 +1687,8 @@ export function createStage(h) {
             els.backstage.classList.remove('uix-open');
             closeMenu();
             els.quick.remove();
+            document.getElementById('uix-speakers')?.remove();
+            document.body.classList.remove('uix-has-speakers');
         },
         // Something changed in SillyTavern (chat, cards, likes, effects).
         refresh(what) {
