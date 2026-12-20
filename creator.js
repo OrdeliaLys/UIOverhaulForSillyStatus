@@ -10,7 +10,7 @@
 // in Google Images, Pinterest or DuckDuckGo; "Set picture" uploads an image
 // from the phone as the card's portrait (cropped to portrait shape).
 
-import { ask, cut, personaInfo, scrubPersona, BLUNT, CARD_PRONOUNS, ANY_USER } from './ai.js';
+import { ask, cut, personaInfo, scrubPersona, scrubPersonas, dropPlayer, BLUNT, CARD_PRONOUNS, ANY_USER } from './ai.js';
 import { ACCENTS, STRENGTH_NAMES } from './accents.js';
 import { createLookSearch, fetchPicture, rewriteLooks, showable, knownSrc, naiImage, naiPrompt, naiTagText, naiStatus, naiSaveKey, writeTags, NAI_MODELS, NAI_SIZE, NAI_FRAMES } from './looks.js';
 
@@ -406,6 +406,12 @@ export function createCreator(h) {
         return { id: 'custom', strength, custom: { name: cut(t.replace(/\b[123]\b/g, '').trim(), 40) } };
     }
 
+    // Whether the idea itself gives the player a part ("your sister",
+    // "{{user}}'s rival"). Only then may the description mention {{user}}.
+    function wantsPlayer() {
+        return /\{\{user\}\}|\b(you|your|yours|player)\b/i.test(st.idea);
+    }
+
     // The player's persona is left out on purpose: cards are written for
     // anyone (see ANY_USER), so they fit whoever plays them.
     function brief() {
@@ -459,8 +465,8 @@ export function createCreator(h) {
             const d = parse(raw);
             if (!d.DESCRIPTION || !d.NAME) throw new Error(raw ? `The answer couldn't be read. It began: “${cut(raw.replace(/\s+/g, ' '), 120)}”` : 'The answer came back empty.');
             d.NAME = d.NAME.split('\n')[0].replace(/[*#"]/g, '').trim().slice(0, 50);
-            const who = personaInfo(h.ctx()).name;
-            for (const k of ['DESCRIPTION', 'PERSONALITY', 'SCENARIO', 'FIRST MESSAGE']) if (d[k]) d[k] = scrubPersona(d[k], who, d.NAME);
+            for (const k of ['DESCRIPTION', 'PERSONALITY', 'SCENARIO', 'FIRST MESSAGE']) if (d[k]) d[k] = scrubPersonas(d[k], h.ctx(), d.NAME);
+            if (!wantsPlayer()) for (const k of ['DESCRIPTION', 'PERSONALITY']) if (d[k]) d[k] = dropPlayer(d[k]);
             d.TAGS = (d.TAGS ?? '').split(/[,;\n]/).map(t => t.replace(/[|{}"\\<>#]/g, '').trim()).filter(Boolean).slice(0, 6).join(', ');
             d.accent = accentFrom(d.ACCENT);
             d.search = (d.SEARCH ?? '').split('\n').map(x => x.replace(/^[\s\-*•\d.)"]+|"$/g, '').trim()).filter(Boolean).slice(0, 4);
@@ -488,7 +494,11 @@ export function createCreator(h) {
             let text = (await ask(h.ctx(), system, user, 3000)).replace(new RegExp(`^\\s*#*\\s*${key}\\s*:?\\s*`, 'i'), '').trim();
             if (key === 'TAGS') text = text.split(/[,;\n]/).map(t => t.replace(/[|{}"\\<>#]/g, '').trim()).filter(Boolean).slice(0, 6).join(', ');
             if (text.length < 3) throw new Error('The rewrite came back empty.');
-            d[key] = key === 'TAGS' ? text : scrubPersona(text, personaInfo(h.ctx()).name, d.NAME);
+            if (key !== 'TAGS') {
+                text = scrubPersonas(text, h.ctx(), d.NAME);
+                if ((key === 'DESCRIPTION' || key === 'PERSONALITY') && !wantsPlayer()) text = dropPlayer(text);
+            }
+            d[key] = text;
         } catch (err) {
             st.error = String(err?.message ?? err);
         }
@@ -797,9 +807,8 @@ export function createCreator(h) {
             a.busy = 'Rewriting their looks…';
             render();
             const { name } = artLooks();
-            const who = personaInfo(h.ctx()).name;
             if (a.mode === 'draft') {
-                st.draft.DESCRIPTION = scrubPersona(await rewriteLooks(h.ctx(), name, st.draft.DESCRIPTION ?? '', seen, CARD_PRONOUNS), who, name);
+                st.draft.DESCRIPTION = scrubPersonas(await rewriteLooks(h.ctx(), name, st.draft.DESCRIPTION ?? '', seen, CARD_PRONOUNS), h.ctx(), name);
                 st.ref = a.dataUrl;
                 st.refDesc = seen;
                 st.refAsPortrait = true;
@@ -809,7 +818,7 @@ export function createCreator(h) {
                 return render();
             }
             const ch = h.ctx().characters?.find(x => x?.avatar === st.avatar);
-            a.newDesc = scrubPersona(await rewriteLooks(h.ctx(), name, ch?.description || ch?.data?.description || '', seen, CARD_PRONOUNS), who, name);
+            a.newDesc = scrubPersonas(await rewriteLooks(h.ctx(), name, ch?.description || ch?.data?.description || '', seen, CARD_PRONOUNS), h.ctx(), name);
             a.credit = { artist: item.artist, link: item.link };
             a.busy = '';
             st.view = 'artReview';

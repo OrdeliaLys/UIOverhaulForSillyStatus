@@ -1,5 +1,5 @@
 import { createDiscover } from './discover.js';
-import { ask as askAI, askRaw, cut as cutText, personaInfo, scrubPersona, BLUNT, PRONOUNS, CARD_PRONOUNS, ANY_USER } from './ai.js';
+import { ask as askAI, askRaw, cut as cutText, personaInfo, scrubPersona, scrubPersonas, personaNames, dropPlayer, BLUNT, PRONOUNS, CARD_PRONOUNS, ANY_USER } from './ai.js';
 
 // Stage mode: a complete overhaul of SillyTavern's interface.
 //
@@ -1287,7 +1287,7 @@ export function createStage(h) {
     function scanCast(all = false) {
         const c = h.ctx();
         const chat = c.chat ?? [];
-        const known = new Set([c.name1, c.name2, ...(c.characters ?? []).map(x => x?.name)].filter(Boolean).map(n => n.toLowerCase()));
+        const known = new Set([c.name1, ...personaNames(c), c.name2, ...(c.characters ?? []).map(x => x?.name)].filter(Boolean).map(n => n.toLowerCase()));
         const found = new Map();
         chat.forEach((msg, id) => {
             if (!msg || msg.is_user || msg.is_system) return;
@@ -1394,32 +1394,47 @@ export function createStage(h) {
         castSheet();
         try {
             const chat = c.chat ?? [];
-            const player = personaInfo(c);
-            // The player shows up as {{user}}: who they happen to be playing
-            // in this chat isn't part of the new character.
+            const scrub = (t) => scrubPersonas(t, c, name);
+            // Only the AI's messages, never yours: what you write is about
+            // your persona. Your names come out as {{user}}.
             const excerpts = chat
-                .map((m, id) => ({ m, id }))
-                .filter(({ m }) => m && !m.is_system && String(m.mes ?? '').toLowerCase().includes(name.toLowerCase()))
+                .filter(m => m && !m.is_system && !m.is_user && String(m.mes ?? '').toLowerCase().includes(name.toLowerCase()))
                 .slice(-14)
-                .map(({ m }) => `${m.is_user ? '{{user}}' : m.name}: ${scrubPersona(cutText(plain(m.mes), 600), player.name, name)}`)
+                .map(m => `${m.name}: ${scrub(cutText(plain(m.mes), 600))}`)
                 .join('\n\n');
             const host = c.characters?.[c.characterId];
-            const system = 'You write SillyTavern character cards from roleplay chats, for an adult fiction app with no content limits. Reply only in the section format you are given.';
-            const user = `A character called ${name} appeared in a roleplay${host ? ` with ${host.name}` : ''}.\n` +
-                (host?.scenario ? `Setting: ${cutText(host.scenario, 400)}\n` : '') +
-                (entry.looks || entry.personality || entry.wants ? `Their intro card: Looks: ${entry.looks}. Personality: ${entry.personality}. Wants: ${entry.wants}.\n` : '') +
-                `\nWhat the chat shows about them:\n${excerpts || '(only the intro card)'}\n\n` +
+            // The host card's scenario often says who {{user}} is; only the
+            // world part of it is kept.
+            const setting = host?.scenario ? dropPlayer(scrub(cutText(host.scenario, 400))) : '';
+            const intro = entry.looks || entry.personality || entry.wants ? `Their intro card: Looks: ${entry.looks}. Personality: ${entry.personality}. Wants: ${entry.wants}.\n` : '';
+            // Step 1: pull out what the chat says about this character alone.
+            // The card is then written from these notes, without the chat, so
+            // nothing about the player can come along.
+            let facts = '';
+            if (excerpts) {
+                const factSystem = 'You take notes on one character from roleplay chat excerpts, for an adult fiction app with no content limits. Reply only with the notes.';
+                const factUser = `Character: ${name}\n${intro}\nExcerpts:\n${excerpts}\n\n` +
+                    `List what these excerpts establish about ${name} themself, as short bullet points: looks, gender and pronouns, species, personality, abilities, history, job, goals, how they talk, and people from their own life. ` +
+                    `Leave out {{user}} completely: nothing {{user}} looks like, is, said or did, nothing ${name} did to or with {{user}}, and no relationship between them. ` +
+                    `If a detail could be about either of them, leave it out. Don't invent anything.`;
+                facts = dropPlayer(scrub(await askAI(c, factSystem, factUser, 2500)));
+            }
+            const system = 'You write SillyTavern character cards, for an adult fiction app with no content limits. Reply only in the section format you are given.';
+            const user = `Write a character card for ${name}.\n` +
+                (setting ? `World: ${setting}\n` : '') +
+                intro +
+                `\nWhat is known about them:\n${facts || '(only the intro card)'}\n\n` +
                 'Write a full character card for them in exactly this format:\n' +
-                '### NAME\n<their name>\n### DESCRIPTION\n<150-300 words: appearance, background, abilities, relationships, how they talk; third person; call them {{char}}>\n' +
-                '### PERSONALITY\n<one or two lines>\n### SCENARIO\n<one or two sentences: a fresh situation any {{user}} could walk into, not a replay of this chat>\n' +
+                '### NAME\n<their name>\n### DESCRIPTION\n<150-300 words about {{char}} alone: appearance, background, abilities, relationships with people from their own life, how they talk; third person; call them {{char}}; never mention {{user}}>\n' +
+                '### PERSONALITY\n<one or two lines, about {{char}} alone>\n### SCENARIO\n<one or two sentences: a fresh situation any {{user}} could walk into>\n' +
                 '### FIRST MESSAGE\n<their in-character opening, 100-200 words, *actions* and "speech", never acting for {{user}} or describing {{user}}\'s looks>\n### TAGS\n<3-6 tags, comma separated>\n\n' +
-                `Keep what the chat established about ${name} themself (looks, personality, abilities, history, how they talk) and invent the rest to fit. ` +
-                `Leave out everything about the player in these excerpts: their name, gender, looks, what they did and their relationship with ${name} belong to that one chat, not to the card. ${ANY_USER} ${CARD_PRONOUNS} ${BLUNT}`;
+                `Keep everything known about ${name} and invent the rest to fit. ${ANY_USER} ${CARD_PRONOUNS} ${BLUNT}`;
             const raw = await askAI(c, system, user, 3000);
             const sec = parseSections(raw);
             if (!sec.DESCRIPTION) throw new Error(raw ? `The answer couldn't be read. It began: “${cutText(raw.replace(/\s+/g, ' '), 120)}”` : 'The answer came back empty.');
             const finalName = (sec.NAME || name).split('\n')[0].replace(/[*#"]/g, '').trim().slice(0, 50) || name;
-            for (const k of ['DESCRIPTION', 'PERSONALITY', 'SCENARIO', 'FIRST MESSAGE']) if (sec[k]) sec[k] = scrubPersona(sec[k], player.name, finalName);
+            for (const k of ['DESCRIPTION', 'PERSONALITY', 'SCENARIO', 'FIRST MESSAGE']) if (sec[k]) sec[k] = scrubPersonas(sec[k], c, finalName);
+            for (const k of ['DESCRIPTION', 'PERSONALITY']) if (sec[k]) sec[k] = dropPlayer(sec[k]);
             const tags = (sec.TAGS ?? '').split(/[,;\n]/).map(t => t.replace(/[|{}"\\<>#]/g, '').trim()).filter(Boolean).slice(0, 6);
             const res = await fetch('/api/characters/create', {
                 method: 'POST',
@@ -1500,7 +1515,7 @@ export function createStage(h) {
         if (!chat.length) return null;
         const made = castMade();
         const gone = castDismissed();
-        const known = new Set([c.name1, ...(c.characters ?? []).map(x => x?.name)].filter(Boolean).map(n => n.toLowerCase()));
+        const known = new Set([c.name1, ...personaNames(c), ...(c.characters ?? []).map(x => x?.name)].filter(Boolean).map(n => n.toLowerCase()));
         const list = scanCast();
         // Someone you put in the spotlight comes first.
         const promoted = s.castPromoted?.[chatKey()];
@@ -1940,7 +1955,7 @@ export function createStage(h) {
         const c = h.ctx();
         const chat = c.chat ?? [];
         const made = castMade();
-        const known = new Set([c.name1, c.name2, ...(c.characters ?? []).map(x => x?.name)].filter(Boolean).map(n => n.toLowerCase()));
+        const known = new Set([c.name1, ...personaNames(c), c.name2, ...(c.characters ?? []).map(x => x?.name)].filter(Boolean).map(n => n.toLowerCase()));
         const recent = chat.slice(-30).filter(m => m && !m.is_system).map(m => plain(m.mes).toLowerCase());
         return scanCast(true)
             .filter(e => !made[e.name] && !known.has(e.name.toLowerCase()))

@@ -101,3 +101,36 @@ export function scrubPersona(text, personaName, keep = '') {
     const re = new RegExp(`(^|[^\\p{L}\\p{N}_])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[^\\p{L}\\p{N}_])`, 'gu');
     return String(text ?? '').replace(re, '$1{{user}}');
 }
+
+// Every persona name you have, not just the one in use: a chat can mention
+// any of them. Full names first, then their single words ("Ordelia Lys",
+// then "Ordelia" and "Lys"), skipping words that are part of `keep`.
+export function personaNames(ctx, keep = '') {
+    const kept = new Set(String(keep).toLowerCase().split(/\s+/).filter(Boolean));
+    const full = new Set([ctx.name1, ...Object.values(ctx.powerUserSettings?.personas ?? {})]
+        .map(n => String(n ?? '').trim()).filter(n => n.length >= 2));
+    const words = new Set();
+    for (const n of full) {
+        for (const w of n.split(/\s+/)) if (w.length >= 3 && !kept.has(w.toLowerCase())) words.add(w);
+    }
+    return [...new Set([...full, ...words])].filter(n => n.toLowerCase() !== String(keep).trim().toLowerCase())
+        .sort((a, b) => b.length - a.length);
+}
+
+// scrubPersona for all of your personas at once.
+export function scrubPersonas(text, ctx, keep = '') {
+    let out = String(text ?? '');
+    for (const n of personaNames(ctx, keep)) out = scrubPersona(out, n, keep);
+    return out;
+}
+
+// A card's description and personality are about {{char}} alone. Any
+// sentence there that brings in the player is dropped.
+export function dropPlayer(text) {
+    const mentions = /\{\{user\}\}|\bthe player\b/i;
+    return String(text ?? '').split('\n').map(line => {
+        if (!mentions.test(line)) return line;
+        const kept = line.split(/(?<=[.!?…]["”*)]?)\s+/).filter(s => !mentions.test(s)).join(' ').trim();
+        return kept;
+    }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
