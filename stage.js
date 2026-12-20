@@ -218,7 +218,7 @@ export function createStage(h) {
             <button type="button" data-q="impersonate"><i class="fa-solid fa-user-pen"></i> Write mine</button>
             <button type="button" data-q="ooc"><i class="fa-solid fa-masks-theater"></i> OOC</button>
             <button type="button" data-q="text"><i class="fa-solid fa-mobile-screen"></i> Text</button>
-            <button type="button" data-q="newface" title="The next reply brings in a new character who could get a card"><i class="fa-solid fa-user-plus"></i> New face</button>`;
+            <button type="button" data-q="newface" title="Give a side character from this story a bigger part, so they can get a card"><i class="fa-solid fa-user-plus"></i> Spotlight</button>`;
 
         document.body.append(home, bar, backstage, sheetHead, menu);
         els = { home, bar, backstage, sheetHead, menu, quick };
@@ -1273,7 +1273,7 @@ export function createStage(h) {
         return String(html ?? '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').trim();
     }
 
-    function scanCast() {
+    function scanCast(all = false) {
         const c = h.ctx();
         const chat = c.chat ?? [];
         const known = new Set([c.name1, c.name2, ...(c.characters ?? []).map(x => x?.name)].filter(Boolean).map(n => n.toLowerCase()));
@@ -1304,7 +1304,7 @@ export function createStage(h) {
         });
         return [...found.values()]
             .filter(e => !known.has(e.name.toLowerCase()) || castMade()[e.name])
-            .filter(e => e.carded || e.lines >= 2)
+            .filter(e => all || e.carded || e.lines >= 2)
             .sort((a, b) => a.first - b.first);
     }
 
@@ -1491,6 +1491,12 @@ export function createStage(h) {
         const gone = castDismissed();
         const known = new Set([c.name1, ...(c.characters ?? []).map(x => x?.name)].filter(Boolean).map(n => n.toLowerCase()));
         const list = scanCast();
+        // Someone you put in the spotlight comes first.
+        const promoted = s.castPromoted?.[chatKey()];
+        if (promoted && !made[promoted] && !gone[promoted] && !known.has(promoted.toLowerCase())) {
+            const entry = scanCast(true).find(e => e.name.toLowerCase() === promoted.toLowerCase());
+            return { name: entry?.name ?? promoted, asked: false, entry: entry ?? { name: promoted, first: 0, lines: 0, carded: false } };
+        }
         for (const a of askedNames().reverse()) {
             if (made[a.name] || gone[a.name] || known.has(a.name.toLowerCase())) continue;
             const entry = list.find(e => e.name.toLowerCase() === a.name.toLowerCase());
@@ -1545,7 +1551,7 @@ export function createStage(h) {
                 </span>`;
         }
         if (!html && live && newFace.state !== 'off') {
-            html = `<i class="fa-solid fa-user-plus"></i><span class="uix-nudge-text">${newFace.state === 'using' ? 'Bringing in someone new…' : 'The next reply brings in someone new.'}</span>
+            html = `<i class="fa-solid fa-user-plus"></i><span class="uix-nudge-text">${esc(newFace.state === 'using' ? `Spotlight on ${newFace.name ?? 'a side character'}…` : `Next reply: spotlight on ${newFace.name ?? 'a side character from the story'}.`)}</span>
                 ${newFace.state === 'armed' ? '<span class="uix-nudge-acts"><button type="button" class="uix-nudge-x" data-nudge="newface-off" title="Cancel"><i class="fa-solid fa-xmark"></i></button></span>' : ''}`;
         }
         if (!html) {
@@ -1759,6 +1765,10 @@ export function createStage(h) {
             if (which === 'create') return openFromCharacterPanel('rm_button_create');
             if (which === 'group') return openFromCharacterPanel('rm_button_group_chats');
         }
+        if (act.startsWith('nf:')) {
+            closeMenu();
+            return setNewFace({ name: act.slice(3) });
+        }
         if (act.startsWith('g:')) {
             const [, what, avatar] = act.match(/^g:(\w+):(.+)$/) ?? [];
             closeMenu();
@@ -1853,33 +1863,75 @@ export function createStage(h) {
             case 'swipe': return document.querySelector('#chat .last_mes .swipe_right')?.click();
             case 'ooc': return insert('(OOC: )', 1);
             case 'text': return insert(`**@${h.ctx().name1 ?? 'me'}:** `);
-            case 'newface': return setNewFace(newFace.state === 'off');
+            case 'newface': return newFace.state === 'off' ? spotlightSheet() : setNewFace(false);
         }
     }
 
-    // ---------- New face: the next reply introduces someone ----------
-    // A one-reply note near the end of the prompt asks the AI to bring in a
-    // new character worth keeping, with the teal intro card, so the "might
-    // be important" bar comes up for them right after.
+    // ---------- Spotlight: a side character steps forward ----------
+    // Picks up someone the story already has (a named side character who
+    // keeps turning up, or someone only mentioned) and asks the next reply to
+    // give them a bigger part and their intro card, so there's enough to
+    // write a card from and the "might be important" bar comes up for them.
+    // It never invents someone new.
 
     const NEWFACE_KEY = 'uio_newface';
-    const newFace = { state: 'off' }; // off | armed | using
-    const NEWFACE_TEXT = '[Story direction for this reply only: bring a NEW character into the scene now. Not anyone already in the story: someone with a name, ' +
-        'a distinct look, a distinct voice and a reason to matter beyond this moment (a rival, ally, love interest, troublemaker, schemer, mentor… whatever fits the scene best). ' +
-        'Bring them in naturally through action and dialogue, give them real lines, and leave a hook so they could become a regular. ' +
-        'Right where they first appear, add their intro card on its own line, in exactly this HTML: ' +
-        '<div style="border-left:3px solid #4fb3a5;padding:4px 10px;margin:6px 0;font-size:0.9em"><b>Their Name</b><br>Looks: …<br>Personality: …<br>Wants: …<br>Accent: … (or none)</div> ' +
-        'Write their dialogue the way other side characters are written, with their name in bold before their lines.]';
+    const newFace = { state: 'off', name: null }; // state: off | armed | using
+    const INTRO_CARD = '<div style="border-left:3px solid #4fb3a5;padding:4px 10px;margin:6px 0;font-size:0.9em"><b>Their Name</b><br>Looks: …<br>Personality: …<br>Wants: …<br>Accent: … (or none)</div>';
 
-    function newFacePrompt(on) {
-        try { h.ctx().setExtensionPrompt?.(NEWFACE_KEY, on ? NEWFACE_TEXT : '', 1, 0, false, 0); } catch { /* older SillyTavern */ }
+    function spotlightText(name) {
+        const intro = `Right where they appear, add their intro card on its own line, in exactly this HTML: ${INTRO_CARD} ` +
+            'Write their dialogue the way other side characters are written, with their name in bold before their lines.';
+        return name
+            ? `[Story direction for this reply only: give ${name} a bigger part. ${name} is already in this story, so keep everything it has established about them. ` +
+                'Bring them into the scene naturally (or keep them in it), let them speak and act, and show more of who they are: their looks, personality, what they want and how they talk. ' +
+                `Give them a reason to stay involved. Do not introduce anyone new. ${intro}]`
+            : '[Story direction for this reply only: pick the most interesting minor character the story ALREADY has (someone mentioned in passing, a background figure, an unnamed guard, shopkeeper, servant or bystander) and give them a bigger part. ' +
+                'Do NOT invent someone new or have someone arrive out of nowhere. Keep everything the story has established about them; if they have no name yet, they give it now. ' +
+                `Let them speak and act, show more of who they are (looks, personality, what they want, how they talk) and give them a reason to stay involved. ${intro}]`;
     }
 
+    // Side characters ranked by how much they're growing: lines spoken,
+    // mentions lately, and whether they were around just now.
+    function sideCast() {
+        const c = h.ctx();
+        const chat = c.chat ?? [];
+        const made = castMade();
+        const known = new Set([c.name1, c.name2, ...(c.characters ?? []).map(x => x?.name)].filter(Boolean).map(n => n.toLowerCase()));
+        const recent = chat.slice(-30).filter(m => m && !m.is_system).map(m => plain(m.mes).toLowerCase());
+        return scanCast(true)
+            .filter(e => !made[e.name] && !known.has(e.name.toLowerCase()))
+            .map(e => {
+                const n = e.name.toLowerCase();
+                const mentions = recent.reduce((a, t) => a + (t.split(n).length - 1), 0);
+                const lately = (e.last ?? e.first) >= chat.length - 10;
+                return { ...e, mentions, score: e.lines * 2 + mentions + (lately ? 6 : 0) + (e.carded ? 3 : 0) };
+            })
+            .sort((a, b) => b.score - a.score)
+            .slice(0, 6);
+    }
+
+    function spotlightSheet() {
+        if (!hasChat()) return;
+        const list = sideCast();
+        sheet('Spotlight', [
+            '<p class="uix-cast-hint">The next reply gives them a bigger part and their intro card, so you can make them a card right after.</p>',
+            ...list.map((e, i) => row(`nf:${esc(e.name)}`, i === 0 ? 'fa-star' : 'fa-user', e.name,
+                [e.lines ? `${e.lines} line${e.lines === 1 ? '' : 's'}` : '', e.mentions ? `mentioned ${e.mentions}× lately` : '', i === 0 ? 'growing the most' : ''].filter(Boolean).join(' · '))),
+            row('nf:', 'fa-dice', list.length ? 'Someone else from the story' : 'Let the story pick', 'A minor character it already has: someone mentioned, a guard, a shopkeeper…'),
+        ]);
+    }
+
+    function newFacePrompt(on) {
+        try { h.ctx().setExtensionPrompt?.(NEWFACE_KEY, on ? spotlightText(newFace.name) : '', 1, 0, false, 0); } catch { /* older SillyTavern */ }
+    }
+
+    // on: false, or { name } (an empty name lets the story pick).
     function setNewFace(on) {
         newFace.state = on ? 'armed' : 'off';
-        newFacePrompt(on);
-        els?.quick.querySelector('[data-q="newface"]')?.classList.toggle('uix-on', on);
-        if (on) window.toastr?.info('The next reply brings in someone new. Send a message, Continue or tap someone to speak.', 'New face', { timeOut: 3500 });
+        newFace.name = on ? (on.name || null) : null;
+        newFacePrompt(!!on);
+        els?.quick.querySelector('[data-q="newface"]')?.classList.toggle('uix-on', !!on);
+        if (on) window.toastr?.info(`The next reply gives ${newFace.name ?? 'a side character'} a bigger part. Send a message, Continue or tap someone to speak.`, 'Spotlight', { timeOut: 3500 });
         renderNudge();
     }
 
@@ -2015,7 +2067,7 @@ export function createStage(h) {
             build();
             openDrawer(drawerId);
         },
-        // SillyTavern started or finished writing. The New face note is used
+        // SillyTavern started or finished writing. The Spotlight note is used
         // by the next real reply (not "Write mine", quiet or dry runs).
         generationStarted(type, dryRun) {
             if (newFace.state !== 'armed' || dryRun || type === 'quiet') return;
@@ -2034,6 +2086,11 @@ export function createStage(h) {
                 return;
             }
             if (newFace.state !== 'using') return;
+            if (newFace.name) {
+                delete castDismissed()[newFace.name];
+                (settings().castPromoted ??= {})[chatKey()] = newFace.name;
+                h.save();
+            }
             setNewFace(false);
         },
         chatChanged() {
