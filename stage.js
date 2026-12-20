@@ -1,5 +1,5 @@
 import { createDiscover } from './discover.js';
-import { ask as askAI, askRaw, cut as cutText, personaInfo, BLUNT, PRONOUNS } from './ai.js';
+import { ask as askAI, askRaw, cut as cutText, personaInfo, scrubPersona, BLUNT, PRONOUNS, CARD_PRONOUNS, ANY_USER } from './ai.js';
 
 // Stage mode: a complete overhaul of SillyTavern's interface.
 //
@@ -422,6 +422,7 @@ export function createStage(h) {
         }
         renderEffects();
         renderSpeakers();
+        renderNudge();
     }
 
     // ---------- group chats: who speaks ----------
@@ -628,6 +629,7 @@ export function createStage(h) {
         setTimeout(guardBack, 0);
         document.body.classList.toggle('uix-home', view === 'home');
         renderSpeakers();
+        renderNudge();
         if (view === 'home') {
             renderHome();
             els.home.scrollTop = 0;
@@ -1253,10 +1255,17 @@ export function createStage(h) {
         return String(c.getCurrentChatId?.() ?? `${c.characterId ?? c.groupId}`);
     }
 
-    function castMade() {
+    function castMade(key = chatKey()) {
         const s = settings();
         if (!s.castMade || typeof s.castMade !== 'object') s.castMade = {};
-        return (s.castMade[chatKey()] ??= {});
+        return (s.castMade[key] ??= {});
+    }
+
+    // Names you said no to in a chat's "might be important" prompt.
+    function castDismissed(key = chatKey()) {
+        const s = settings();
+        if (!s.castDismissed || typeof s.castDismissed !== 'object') s.castDismissed = {};
+        return (s.castDismissed[key] ??= {});
     }
 
     function plain(html) {
@@ -1278,7 +1287,7 @@ export function createStage(h) {
                 if (!name || name.length > 40) continue;
                 const field = (label) => plain(new RegExp(`${label}\\s*:\\s*([\\s\\S]*?)(?:<br|$)`, 'i').exec(inner)?.[1] ?? '');
                 const entry = found.get(name.toLowerCase()) ?? { name, first: id, lines: 0, carded: true };
-                Object.assign(entry, { looks: field('Looks'), personality: field('Personality'), wants: field('Wants'), accent: field('Accent'), carded: true });
+                Object.assign(entry, { looks: field('Looks'), personality: field('Personality'), wants: field('Wants'), accent: field('Accent'), carded: true, last: id });
                 found.set(name.toLowerCase(), entry);
             }
             // Bold name tags (**Name:**) of characters a card voices.
@@ -1288,6 +1297,7 @@ export function createStage(h) {
                 const key = name.toLowerCase();
                 const entry = found.get(key) ?? { name, first: id, lines: 0, carded: false };
                 entry.lines += 1;
+                entry.last = id;
                 found.set(key, entry);
             }
         });
@@ -1327,7 +1337,8 @@ export function createStage(h) {
                     })() : ''}
                     <div class="uix-hook-actions">
                         ${index >= 0
-                            ? `<button type="button" class="uix-play" data-profile="${index}"><i class="fa-solid fa-id-card"></i> Open card</button>`
+                            ? `<button type="button" class="uix-play" data-profile="${index}"><i class="fa-solid fa-id-card"></i> Open card</button>${inChat(avatar) ? '' : `
+                               <button type="button" class="uix-retry" data-joincast="${esc(avatar)}"${nudge.busy ? ' disabled' : ''}><i class="fa-solid fa-users"></i> ${c.groupId ? 'Add to group' : 'Make a group'}</button>`}`
                             : `<button type="button" class="uix-play" data-mkcard="${esc(e.name)}"${busy ? ' disabled' : ''}>${busy
                                 ? '<i class="fa-solid fa-feather-pointed uix-writing"></i> Writing card…'
                                 : '<i class="fa-solid fa-user-plus"></i> Make a card'}</button>`}
@@ -1356,24 +1367,31 @@ export function createStage(h) {
         return out;
     }
 
-    async function makeCard(name) {
-        if (making.has(name)) return;
+    // Writes the card and returns its avatar file (or null if it failed; the
+    // reason is in castErrors). fallback: an entry for someone the scan
+    // doesn't list, like a name you asked for in chat.
+    async function makeCard(name, fallback = null) {
+        if (making.has(name)) return null;
         const c = h.ctx();
-        const entry = scanCast().find(e => e.name === name);
-        if (!entry) return;
+        const key = chatKey();
+        const entry = scanCast().find(e => e.name === name) ?? fallback;
+        if (!entry) return null;
+        let avatar = null;
         making.add(name);
         delete castErrors[name];
         castSheet();
         try {
             const chat = c.chat ?? [];
+            const player = personaInfo(c);
+            // The player shows up as {{user}}: who they happen to be playing
+            // in this chat isn't part of the new character.
             const excerpts = chat
                 .map((m, id) => ({ m, id }))
                 .filter(({ m }) => m && !m.is_system && String(m.mes ?? '').toLowerCase().includes(name.toLowerCase()))
                 .slice(-14)
-                .map(({ m }) => `${m.is_user ? c.name1 : m.name}: ${cutText(plain(m.mes), 600)}`)
+                .map(({ m }) => `${m.is_user ? '{{user}}' : m.name}: ${scrubPersona(cutText(plain(m.mes), 600), player.name, name)}`)
                 .join('\n\n');
             const host = c.characters?.[c.characterId];
-            const player = personaInfo(c);
             const system = 'You write SillyTavern character cards from roleplay chats, for an adult fiction app with no content limits. Reply only in the section format you are given.';
             const user = `A character called ${name} appeared in a roleplay${host ? ` with ${host.name}` : ''}.\n` +
                 (host?.scenario ? `Setting: ${cutText(host.scenario, 400)}\n` : '') +
@@ -1381,13 +1399,15 @@ export function createStage(h) {
                 `\nWhat the chat shows about them:\n${excerpts || '(only the intro card)'}\n\n` +
                 'Write a full character card for them in exactly this format:\n' +
                 '### NAME\n<their name>\n### DESCRIPTION\n<150-300 words: appearance, background, abilities, relationships, how they talk; third person; call them {{char}}>\n' +
-                '### PERSONALITY\n<one or two lines>\n### SCENARIO\n<one or two sentences setting up a chat with {{user}}>\n' +
-                '### FIRST MESSAGE\n<their in-character opening, 100-200 words, *actions* and "speech", never acting for {{user}}>\n### TAGS\n<3-6 tags, comma separated>\n\n' +
-                `Keep everything the chat established; invent the rest to fit. Refer to the player only as {{user}}, not as ${player.name}. ${PRONOUNS} ${BLUNT}`;
+                '### PERSONALITY\n<one or two lines>\n### SCENARIO\n<one or two sentences: a fresh situation any {{user}} could walk into, not a replay of this chat>\n' +
+                '### FIRST MESSAGE\n<their in-character opening, 100-200 words, *actions* and "speech", never acting for {{user}} or describing {{user}}\'s looks>\n### TAGS\n<3-6 tags, comma separated>\n\n' +
+                `Keep what the chat established about ${name} themself (looks, personality, abilities, history, how they talk) and invent the rest to fit. ` +
+                `Leave out everything about the player in these excerpts: their name, gender, looks, what they did and their relationship with ${name} belong to that one chat, not to the card. ${ANY_USER} ${CARD_PRONOUNS} ${BLUNT}`;
             const raw = await askAI(c, system, user, 3000);
             const sec = parseSections(raw);
             if (!sec.DESCRIPTION) throw new Error(raw ? `The answer couldn't be read. It began: “${cutText(raw.replace(/\s+/g, ' '), 120)}”` : 'The answer came back empty.');
             const finalName = (sec.NAME || name).split('\n')[0].replace(/[*#"]/g, '').trim().slice(0, 50) || name;
+            for (const k of ['DESCRIPTION', 'PERSONALITY', 'SCENARIO', 'FIRST MESSAGE']) if (sec[k]) sec[k] = scrubPersona(sec[k], player.name, finalName);
             const tags = (sec.TAGS ?? '').split(/[,;\n]/).map(t => t.replace(/[|{}"\\<>#]/g, '').trim()).filter(Boolean).slice(0, 6);
             const res = await fetch('/api/characters/create', {
                 method: 'POST',
@@ -1406,12 +1426,12 @@ export function createStage(h) {
                 }),
             });
             if (!res.ok) throw new Error(`SillyTavern didn't create the card (${res.status}).`);
-            const avatar = (await res.text()).trim();
+            avatar = (await res.text()).trim();
             if (c.getCharacters) await c.getCharacters();
             for (const tag of tags) {
                 try { await c.executeSlashCommandsWithOptions(`/tag-add name=${JSON.stringify(avatar)} ${JSON.stringify(tag)}`); } catch { /* keep going */ }
             }
-            castMade()[name] = avatar;
+            castMade(key)[name] = avatar;
             const nameAccent = h.accents?.get(h.accents.keyForName(name));
             if (nameAccent) h.accents.set(h.accents.keyForCard(avatar), { ...nameAccent, displayName: undefined });
             h.save();
@@ -1419,16 +1439,249 @@ export function createStage(h) {
         } catch (err) {
             console.error('[UI Overhaul] making a card failed', err);
             castErrors[name] = String(err?.message ?? err);
+            avatar = null;
         } finally {
             making.delete(name);
-            if (els.menu.classList.contains('uix-open') && $('.uix-menu-title', els.menu)?.textContent === 'Cast board') castSheet();
+            if (castBoardOpen()) castSheet();
         }
+        return avatar;
+    }
+
+    const castBoardOpen = () => els?.menu.classList.contains('uix-open') && $('.uix-menu-title', els.menu)?.textContent === 'Cast board';
+
+    // ---------- new characters in chat ----------
+    // When someone new turns up (an intro card, a named speaker who keeps
+    // coming back, or a name you ask for out of character, like
+    // "(OOC: make a card for Mira)"), a bar above the message box offers to
+    // write their card and bring them into the chat as a group member.
+
+    const nudge = { busy: null, err: null }; // busy/err: { key, name, text }
+    const ASK_RE = /\b(?:make|create|generate|write)\s+(?:me\s+)?(?:a\s+|an\s+)?(?:character\s+)?card\s+(?:for|of)\s+([^\n().,!?;:"*]{2,30})/gi;
+
+    function inChat(avatar) {
+        const c = h.ctx();
+        const g = groupNow();
+        if (g) return (g.members ?? []).includes(avatar);
+        return c.characters?.[c.characterId]?.avatar === avatar;
+    }
+
+    // Names you asked for in an OOC message, newest last.
+    function askedNames() {
+        const out = [];
+        (h.ctx().chat ?? []).forEach((m, id) => {
+            if (!m?.is_user) return;
+            const text = plain(m.mes);
+            if (!/\bOOC\b/i.test(text)) return;
+            for (const r of text.matchAll(ASK_RE)) {
+                const name = r[1].split(/\s+(?:and|so|who|with|that|because|but)\s+/i)[0].replace(/\b(please|pls|now|too|as well)\b/gi, '').replace(/^(the|a|an)\s+/i, '').trim();
+                if (name.length >= 2) out.push({ name, first: id });
+            }
+        });
+        return out;
+    }
+
+    function nudgeCandidate() {
+        const s = settings();
+        if (s.castNudge === false) return null;
+        const c = h.ctx();
+        const chat = c.chat ?? [];
+        if (!chat.length) return null;
+        const made = castMade();
+        const gone = castDismissed();
+        const known = new Set([c.name1, ...(c.characters ?? []).map(x => x?.name)].filter(Boolean).map(n => n.toLowerCase()));
+        const list = scanCast();
+        for (const a of askedNames().reverse()) {
+            if (made[a.name] || gone[a.name] || known.has(a.name.toLowerCase())) continue;
+            const entry = list.find(e => e.name.toLowerCase() === a.name.toLowerCase());
+            return { name: entry?.name ?? a.name, asked: true, entry: entry ?? { name: a.name, first: a.first, lines: 0, carded: false } };
+        }
+        // Only people seen lately: opening an old chat shouldn't bring up
+        // everyone from its first act.
+        const recent = chat.length - 20;
+        const pick = list.filter(e => !made[e.name] && !gone[e.name] && (e.last ?? e.first) >= recent && (e.carded || e.lines >= 3)).pop();
+        return pick ? { name: pick.name, asked: false, entry: pick } : null;
+    }
+
+    function nudgeEl() {
+        let el = document.getElementById('uix-castnudge');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'uix-castnudge';
+            el.hidden = true;
+            el.addEventListener('click', onNudgeClick);
+        }
+        const form = document.getElementById('send_form');
+        const before = document.getElementById('uix-speakers') ?? form;
+        if (before?.parentElement && el.nextElementSibling !== before) before.parentElement.insertBefore(el, before);
+        return el;
+    }
+
+    function renderNudge() {
+        const el = nudgeEl();
+        const key = chatKey();
+        const live = state.on && state.view === 'chat' && hasChat();
+        const busy = nudge.busy?.key === key ? nudge.busy : null;
+        const err = !busy && nudge.err?.key === key ? nudge.err : null;
+        const cand = live && !busy && !err ? nudgeCandidate() : null;
+        let html = '';
+        if (live && busy) {
+            html = `<i class="fa-solid fa-feather-pointed uix-writing"></i><span class="uix-nudge-text">${esc(busy.text)}</span>`;
+        } else if (live && err) {
+            html = `<i class="fa-solid fa-triangle-exclamation"></i><span class="uix-nudge-text"><b>${esc(err.name)}</b> ${esc(err.text)}</span>
+                <span class="uix-nudge-acts">
+                    <button type="button" data-nudge="retry" data-name="${esc(err.name)}" data-join="${err.join ? 1 : 0}">Retry</button>
+                    <button type="button" class="uix-nudge-x" data-nudge="clear" title="Close"><i class="fa-solid fa-xmark"></i></button>
+                </span>`;
+        } else if (cand) {
+            const c = h.ctx();
+            html = `<i class="fa-solid fa-user-plus"></i>
+                <span class="uix-nudge-text"><b>${esc(cand.name)}</b> ${cand.asked ? 'gets a card of their own.' : 'might be important.'}
+                    <small>${c.groupId ? 'Write their card and add them to this group?' : 'Write their card and turn this into a group chat?'}</small></span>
+                <span class="uix-nudge-acts">
+                    <button type="button" class="uix-nudge-go" data-nudge="group" data-name="${esc(cand.name)}">${c.groupId ? 'Card + add' : 'Card + group'}</button>
+                    <button type="button" data-nudge="card" data-name="${esc(cand.name)}">Card only</button>
+                    <button type="button" class="uix-nudge-x" data-nudge="no" data-name="${esc(cand.name)}" title="Not this one"><i class="fa-solid fa-xmark"></i></button>
+                </span>`;
+        }
+        if (!html) {
+            if (!el.hidden) el.hidden = true;
+            el.uixHtml = '';
+            return;
+        }
+        if (el.hidden) el.hidden = false;
+        if (el.uixHtml !== html) {
+            el.uixHtml = html;
+            el.innerHTML = html;
+        }
+    }
+
+    function onNudgeClick(e) {
+        const b = e.target.closest('[data-nudge]');
+        if (!b) return;
+        const name = b.dataset.name;
+        switch (b.dataset.nudge) {
+            case 'no':
+                castDismissed()[name] = true;
+                h.save();
+                return renderNudge();
+            case 'clear':
+                nudge.err = null;
+                return renderNudge();
+            case 'card': return nudgeRun(name, false);
+            case 'group': return nudgeRun(name, true);
+            case 'retry': return nudgeRun(name, b.dataset.join === '1');
+        }
+    }
+
+    async function nudgeRun(name, join) {
+        if (nudge.busy) return;
+        const key = chatKey();
+        const made = castMade(key)[name];
+        const c = h.ctx();
+        const fallback = nudgeCandidate()?.entry?.name === name ? nudgeCandidate().entry : { name, first: 0, lines: 0, carded: false };
+        nudge.err = null;
+        nudge.busy = { key, name, text: made ? `${name}'s card is ready.` : `Writing ${name}'s card…` };
+        renderNudge();
+        try {
+            const avatar = (made && c.characters?.some(x => x?.avatar === made)) ? made : await makeCard(name, fallback);
+            if (!avatar) throw new Error(castErrors[name] || 'The card wasn\'t made.');
+            if (join) {
+                if (chatKey() !== key) throw new Error('the card is made, but you left the chat. Open it again and use the cast board to bring them in.');
+                nudge.busy.text = c.groupId ? `Adding ${name} to the group…` : `Making a group with ${name}…`;
+                renderNudge();
+                await joinChat(avatar, key);
+            }
+            nudge.busy = null;
+            window.toastr?.success(join ? `${name} is in the chat now.` : `${name} has a card now. Find them on Home or the cast board.`);
+        } catch (err) {
+            console.error('[UI Overhaul] bringing in a new character failed', err);
+            nudge.busy = null;
+            nudge.err = { key, name, join, text: `couldn't be brought in: ${cutText(String(err?.message ?? err), 140)}` };
+        }
+        state.dirty = true;
+        renderNudge();
+        if (castBoardOpen()) castSheet();
+    }
+
+    // Brings a card into the open chat. In a group they join it; in a
+    // one-on-one chat a new group is made with both, and the story so far is
+    // copied into it (the original chat stays as it was).
+    async function joinChat(avatar, key = chatKey()) {
+        const c = h.ctx();
+        const ch = c.characters?.find(x => x?.avatar === avatar);
+        if (!ch) throw new Error('The new card isn\'t listed yet. Reload and try again.');
+        if (c.groupId) {
+            const g = groupNow();
+            if (!g) throw new Error('Couldn\'t find this group.');
+            if (!(g.members ?? []).includes(avatar)) {
+                const before = g.members ?? [];
+                g.members = [...before, avatar];
+                try {
+                    await saveGroup(g);
+                } catch (err) {
+                    g.members = before;
+                    throw err;
+                }
+            }
+            renderSpeakers();
+            return;
+        }
+        const host = c.characters?.[c.characterId];
+        if (!host) throw new Error('Open the chat first.');
+        if (generating()) throw new Error('Someone is still replying. Wait for them, then try again.');
+        const story = JSON.parse(JSON.stringify(c.chat ?? []));
+        const meta = JSON.parse(JSON.stringify(c.chatMetadata ?? {}));
+        for (const k of ['integrity', 'chat_id_hash', 'lastInContextMessageId']) delete meta[k];
+        const made = { ...castMade(key) };
+        const gone = { ...castDismissed(key) };
+        // Group chats show each message's picture from force_avatar.
+        const hostPic = `/thumbnail?type=avatar&file=${encodeURIComponent(host.avatar)}`;
+        for (const m of story) {
+            if (!m || m.is_user || m.is_system) continue;
+            m.original_avatar ??= host.avatar;
+            m.force_avatar ??= hostPic;
+        }
+        const taken = new Set((c.groups ?? []).map(g => g.name));
+        let groupName = `${host.name} & ${ch.name}`;
+        for (let i = 2; taken.has(groupName); i++) groupName = `${host.name} & ${ch.name} (${i})`;
+        const res = await fetch('/api/groups/create', {
+            method: 'POST',
+            headers: c.getRequestHeaders ? c.getRequestHeaders() : { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                name: groupName,
+                members: [host.avatar, avatar],
+                avatar_url: 'img/ai4.png',
+                allow_self_responses: false,
+                activation_strategy: 0,
+                generation_mode: 0,
+                disabled_members: [],
+                fav: false,
+            }),
+        });
+        if (!res.ok) throw new Error(`SillyTavern didn't create the group (${res.status}).`);
+        const madeGroup = await res.json();
+        if (c.getCharacters) await c.getCharacters();
+        const g = (h.ctx().groups ?? []).find(x => String(x.id) === String(madeGroup.id)) ?? (h.ctx().groups ?? []).find(x => x.name === groupName);
+        if (!g) throw new Error('The group was made but SillyTavern didn\'t list it. Reload and open it from Home.');
+        closeMenu();
+        await open(`group:${g.id}`);
+        const now = h.ctx();
+        if (String(now.groupId) !== String(g.id)) throw new Error(`The group “${groupName}” was made, but it didn't open. Open it from Home.`);
+        if (!Array.isArray(now.chat)) throw new Error('The group chat didn\'t load.');
+        now.chat.splice(0, now.chat.length, ...story);
+        if (now.chatMetadata && typeof now.chatMetadata === 'object') Object.assign(now.chatMetadata, meta);
+        await now.saveChat();
+        if (now.reloadCurrentChat) await now.reloadCurrentChat();
+        const newKey = chatKey();
+        Object.assign(castMade(newKey), made);
+        Object.assign(castDismissed(newKey), gone);
+        h.save();
     }
 
     // ---------- input handling ----------
 
     async function onClick(event) {
-        const t = event.target.closest('[data-act], [data-open], [data-like], [data-sort], [data-tag], [data-drawer], [data-persona], [data-profile], [data-hook], [data-untag], [data-rewrite], [data-mkcard], [data-jump], [data-accentfor]');
+        const t = event.target.closest('[data-act], [data-open], [data-like], [data-sort], [data-tag], [data-drawer], [data-persona], [data-profile], [data-hook], [data-untag], [data-rewrite], [data-mkcard], [data-joincast], [data-jump], [data-accentfor]');
         if (!t) return;
         if (t.dataset.like) {
             event.stopPropagation();
@@ -1448,6 +1701,14 @@ export function createStage(h) {
             });
         }
         if (t.dataset.mkcard !== undefined) return makeCard(t.dataset.mkcard);
+        if (t.dataset.joincast !== undefined) {
+            const avatar = t.dataset.joincast;
+            const ch = h.ctx().characters?.find(x => x?.avatar === avatar);
+            const name = Object.entries(castMade()).find(([, a]) => a === avatar)?.[0] ?? ch?.name ?? '';
+            if (!name) return;
+            closeMenu();
+            return nudgeRun(name, true);
+        }
         if (t.dataset.jump !== undefined) {
             closeMenu();
             return document.querySelector(`#chat .mes[mesid="${CSS.escape(t.dataset.jump)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -1688,6 +1949,7 @@ export function createStage(h) {
             closeMenu();
             els.quick.remove();
             document.getElementById('uix-speakers')?.remove();
+            document.getElementById('uix-castnudge')?.remove();
             document.body.classList.remove('uix-has-speakers');
         },
         // Something changed in SillyTavern (chat, cards, likes, effects).

@@ -10,7 +10,7 @@
 // in Google Images, Pinterest or DuckDuckGo; "Set picture" uploads an image
 // from the phone as the card's portrait (cropped to portrait shape).
 
-import { ask, cut, personaInfo, BLUNT, PRONOUNS } from './ai.js';
+import { ask, cut, personaInfo, scrubPersona, BLUNT, CARD_PRONOUNS, ANY_USER } from './ai.js';
 import { ACCENTS, STRENGTH_NAMES } from './accents.js';
 
 const TONES = ['Sweet', 'Teasing', 'Bratty', 'Dark', 'Chaotic', 'Wholesome', 'Dominant', 'Submissive', 'Yandere', 'Slow burn'];
@@ -78,10 +78,9 @@ export function createCreator(h) {
     const chips = (list, set, kind) => list.map(x => `<button type="button" class="uic-chip${set.has(x) ? ' uic-on' : ''}" data-chip="${kind}" data-v="${esc(x)}">${esc(x)}</button>`).join('');
 
     function viewIdea() {
-        const p = personaInfo(h.ctx());
         return `
             <h1>Who should they be?</h1>
-            <p class="uic-dim">A rough idea is enough. The AI fills in the rest, written for ${esc(p.name)}.</p>
+            <p class="uic-dim">A rough idea is enough. The AI fills in the rest, written to work with any persona.</p>
             <textarea class="uic-idea" data-f="idea" rows="4" placeholder="e.g. a bratty fox-girl thief who thinks she owns you">${esc(st.idea)}</textarea>
             <h3>Reference picture <small>(optional)</small></h3>
             ${st.ref ? `
@@ -186,8 +185,8 @@ export function createCreator(h) {
     const SECTIONS = '### NAME\n<first name, or first and last>\n' +
         '### DESCRIPTION\n<180-320 words in third person, calling them {{char}}. Start with a line "Pronouns: ..." stating their gender and pronouns plainly. Then appearance (body, face, hair, clothes), background, what they want right now and what they will do to get it, how they speak, and one flaw or contradiction.>\n' +
         '### PERSONALITY\n<one or two lines>\n' +
-        '### SCENARIO\n<one or two sentences: where things stand when the chat opens, and how {{char}} knows {{user}}>\n' +
-        '### FIRST MESSAGE\n<their opening, 120-220 words: *actions* in asterisks, "speech" in quotes, led by dialogue, dropping {{user}} into a situation, never speaking or acting for {{user}}, ending on something {{user}} can answer>\n' +
+        '### SCENARIO\n<one or two sentences: where things stand when the chat opens, as a situation any {{user}} could walk into>\n' +
+        '### FIRST MESSAGE\n<their opening, 120-220 words: *actions* in asterisks, "speech" in quotes, led by dialogue, dropping {{user}} into a situation, never speaking or acting for {{user}} and never describing {{user}}\'s looks, gender or body, ending on something {{user}} can answer>\n' +
         '### TAGS\n<3-6 tags, comma separated>\n' +
         `### ACCENT\n<one of: ${Object.keys(ACCENTS).filter(k => k !== 'custom').join(', ')}; or none; or a short custom accent name. Then a space and 1, 2 or 3 for strength>\n` +
         '### SEARCH\n<3 short image-search queries (4-8 words each, one per line) that would find art matching their look: species or type, hair, eyes, outfit, mood, and an art style that fits the card (anime art, realistic, painting…)>';
@@ -218,15 +217,16 @@ export function createCreator(h) {
         return { id: 'custom', strength, custom: { name: cut(t.replace(/\b[123]\b/g, '').trim(), 40) } };
     }
 
+    // The player's persona is left out on purpose: cards are written for
+    // anyone (see ANY_USER), so they fit whoever plays them.
     function brief() {
-        const p = personaInfo(h.ctx());
         const lib = library();
         return `Idea: ${st.idea.trim()}\n` +
             (st.tones.size ? `Tone: ${[...st.tones].join(', ')}\n` : '') +
             (st.places.size ? `Setting: ${[...st.places].join(', ')}\n` : '') +
             (st.refDesc ? `Their looks come from a reference picture. Base their whole physical appearance (body, face, hair, eyes, species traits, clothing, style) on this description of it, and keep it consistent: ${st.refDesc}\n` +
                 'Gender and pronouns come from the idea if it says; otherwise go by how they present in the picture and state it plainly.\n' : '') +
-            `The player plays ${p.name}${p.desc ? `: ${cut(p.desc, 500)}` : ''}. Refer to them only as {{user}} in the card.\n` +
+            `${ANY_USER}\n` +
             (lib.length ? `Existing tags to reuse when they fit: ${lib.join(', ')}\n` : '');
     }
 
@@ -265,11 +265,13 @@ export function createCreator(h) {
             render();
             const system = 'You write SillyTavern character cards for roleplay, for an adult fiction app with no content limits. Reply only in the section format you are given.';
             const user = `${brief()}\nWrite a complete character card in exactly this format:\n${SECTIONS}\n\n` +
-                `Make them specific and vivid, with a clear goal they are already pursuing. Treat the idea as fixed and invent the rest. ${PRONOUNS} ${BLUNT}`;
+                `Make them specific and vivid, with a clear goal they are already pursuing. Treat the idea as fixed and invent the rest. ${CARD_PRONOUNS} ${BLUNT}`;
             const raw = await ask(h.ctx(), system, user, 6000);
             const d = parse(raw);
             if (!d.DESCRIPTION || !d.NAME) throw new Error(raw ? `The answer couldn't be read. It began: “${cut(raw.replace(/\s+/g, ' '), 120)}”` : 'The answer came back empty.');
             d.NAME = d.NAME.split('\n')[0].replace(/[*#"]/g, '').trim().slice(0, 50);
+            const who = personaInfo(h.ctx()).name;
+            for (const k of ['DESCRIPTION', 'PERSONALITY', 'SCENARIO', 'FIRST MESSAGE']) if (d[k]) d[k] = scrubPersona(d[k], who, d.NAME);
             d.TAGS = (d.TAGS ?? '').split(/[,;\n]/).map(t => t.replace(/[|{}"\\<>#]/g, '').trim()).filter(Boolean).slice(0, 6).join(', ');
             d.accent = accentFrom(d.ACCENT);
             d.search = (d.SEARCH ?? '').split('\n').map(x => x.replace(/^[\s\-*•\d.)"]+|"$/g, '').trim()).filter(Boolean).slice(0, 4);
@@ -293,11 +295,11 @@ export function createCreator(h) {
             const card = FIELDS.map(([k]) => `### ${k}\n${d[k] ?? ''}`).join('\n');
             const system = 'You revise SillyTavern character cards, for an adult fiction app with no content limits. Reply with the rewritten section only, no heading.';
             const user = `${brief()}\nCurrent card:\n${card}\n\nRewrite only the ${key} section with a fresh take, keeping it consistent with everything else (same name, pronouns, look and goal). ` +
-                `Follow this format for it:\n${SECTIONS.split('### ').find(s => s.startsWith(key)) ?? ''}\n${PRONOUNS} ${BLUNT}`;
+                `Follow this format for it:\n${SECTIONS.split('### ').find(s => s.startsWith(key)) ?? ''}\n${CARD_PRONOUNS} ${BLUNT}`;
             let text = (await ask(h.ctx(), system, user, 3000)).replace(new RegExp(`^\\s*#*\\s*${key}\\s*:?\\s*`, 'i'), '').trim();
             if (key === 'TAGS') text = text.split(/[,;\n]/).map(t => t.replace(/[|{}"\\<>#]/g, '').trim()).filter(Boolean).slice(0, 6).join(', ');
             if (text.length < 3) throw new Error('The rewrite came back empty.');
-            d[key] = text;
+            d[key] = key === 'TAGS' ? text : scrubPersona(text, personaInfo(h.ctx()).name, d.NAME);
         } catch (err) {
             st.error = String(err?.message ?? err);
         }

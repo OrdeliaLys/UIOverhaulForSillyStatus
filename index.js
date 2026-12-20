@@ -4,7 +4,7 @@
 // a per-card Like Tracker. It only adds styles and small buttons: it never
 // moves SillyTavern's own elements, so other extensions keep working.
 
-const VERSION = '2.16.0';
+const VERSION = '2.17.0';
 const MODULE = 'ui_overhaul';
 
 import { createStage } from './stage.js';
@@ -61,6 +61,7 @@ const DEFAULTS = {
     stageSort: 'recent',
     chrome: true,       // restyle the top bar, panel headers and other extensions' buttons
     sharp: true,        // load full-size portraits instead of SillyTavern's small thumbnails
+    castNudge: true,    // Stage chat: offer a card (and a group) when someone new turns up
     likes: {},       // avatar file -> count
     likeNames: {},   // avatar file -> last known name (for the tracker)
 };
@@ -838,6 +839,7 @@ function buildSettings() {
                     <button type="button" class="menu_button" id="uio-lore"><i class="fa-solid fa-book-atlas"></i> Generate a lorebook</button>
                     <button type="button" class="menu_button" id="uio-findpic"><i class="fa-solid fa-image"></i> Picture for this character</button>
                 </div>
+                <label class="checkbox_label"><input type="checkbox" data-k="castNudge"> <span>Offer a card when someone new turns up in a Stage chat<br><small>A bar above the message box asks whether to write their card and turn the chat into a group (or add them to the group). Asking out of character works too: “(OOC: make a card for Mira)”.</small></span></label>
                 <b>Accents</b>
                 <small class="uio-muted">Give characters an accent you can hear: their first language's grammar, rhythm and sounds in every line they speak.</small>
                 <label class="checkbox_label"><input type="checkbox" data-k="accentWords"> Note words characters show they don't know</label>

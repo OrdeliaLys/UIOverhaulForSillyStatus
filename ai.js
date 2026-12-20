@@ -17,7 +17,22 @@ function isEmptyError(err) {
     return /no message generated|empty/i.test(String(err?.message ?? err));
 }
 
+// SillyTavern can fill in {{user}} and {{char}} in a raw request with the
+// current persona's and character's names, so a prompt that says "call the
+// player {{user}}" would reach the AI as "call the player Ordelia" and the
+// name would end up in the card. Macros travel as {user} / {char} instead,
+// and come back as {{user}} / {{char}}.
+function guardMacros(text) {
+    return String(text ?? '').replace(/\{\{\s*(user|char)\s*\}\}/gi, (_, m) => `{${m.toLowerCase()}}`);
+}
+
+export function unguardMacros(text) {
+    return String(text ?? '').replace(/\{\{?\s*(user|char)\s*\}\}?/gi, (_, m) => `{{${m.toLowerCase()}}}`);
+}
+
 export async function askRaw(ctx, system, user, responseLength = 2500) {
+    system = guardMacros(system);
+    user = guardMacros(user);
     const chatCompletion = (ctx.mainApi ?? 'openai') === 'openai';
     const once = (len) => chatCompletion
         ? ctx.generateRaw({ prompt: [{ role: 'system', content: system }, { role: 'user', content: user }], responseLength: len })
@@ -28,7 +43,7 @@ export async function askRaw(ctx, system, user, responseLength = 2500) {
     } catch (err) {
         if (!isEmptyError(err)) throw err;
     }
-    if (stripThinking(raw)) return raw;
+    if (stripThinking(raw)) return unguardMacros(raw);
     const bigger = Math.min(Math.max(responseLength * 3, 8000), 16000);
     console.warn(`[UI Overhaul] empty answer at ${responseLength} tokens; retrying with ${bigger}`);
     try {
@@ -41,7 +56,7 @@ export async function askRaw(ctx, system, user, responseLength = 2500) {
         throw new Error('The AI sent back nothing, twice. Usually that means it was refused or ran out of length while thinking. ' +
             'Try again, tone down the idea a little, or check the server window for an error.');
     }
-    return raw;
+    return unguardMacros(raw);
 }
 
 export async function ask(ctx, system, user, responseLength = 2500) {
@@ -70,3 +85,19 @@ export function personaInfo(ctx) {
 // The "blunt" rule shared by every writing prompt.
 export const BLUNT = 'Don\'t mince words: name sex, kinks, violence and dark themes plainly; vulgar and explicit words are fine.';
 export const PRONOUNS = 'Use everyone\'s gender and pronouns exactly as the card and persona state them; never infer them from looks (a femboy keeps the pronouns he was given).';
+
+// For writing cards: only the character's own pronouns matter.
+export const CARD_PRONOUNS = 'Use {{char}}\'s gender and pronouns exactly as given (or state them plainly if you choose them); never infer them from looks (a femboy keeps the pronouns he was given).';
+
+// Cards are written for anyone: the player is a blank slate, whoever they
+// happen to be playing right now.
+export const ANY_USER = 'The card must work for any player and in many different stories. {{user}} is a blank slate: never give {{user}} a name, gender, pronouns, body, species, age, job, past or a set relationship to {{char}} (unless the idea itself asks for one), never describe how {{user}} looks, and don\'t write anything that only fits one kind of {{user}}. Refer to the player only as {{user}} or "you".';
+
+// A safety net: the player's current name, if it slipped into a card anyway,
+// goes back to {{user}}.
+export function scrubPersona(text, personaName, keep = '') {
+    const n = String(personaName ?? '').trim();
+    if (n.length < 2 || n.toLowerCase() === String(keep).trim().toLowerCase()) return text;
+    const re = new RegExp(`(^|[^\\p{L}\\p{N}_])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[^\\p{L}\\p{N}_])`, 'gu');
+    return String(text ?? '').replace(re, '$1{{user}}');
+}
