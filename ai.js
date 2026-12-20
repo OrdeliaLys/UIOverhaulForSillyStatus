@@ -97,7 +97,7 @@ export const ANY_USER = 'The card must work for any player and in many different
 // goes back to {{user}}.
 export function scrubPersona(text, personaName, keep = '') {
     const n = String(personaName ?? '').trim();
-    if (n.length < 2 || n.toLowerCase() === String(keep).trim().toLowerCase()) return text;
+    if (n.length < 2 || NOT_NAMES.has(n.toLowerCase()) || n.toLowerCase() === String(keep).trim().toLowerCase()) return text;
     const re = new RegExp(`(^|[^\\p{L}\\p{N}_])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=$|[^\\p{L}\\p{N}_])`, 'gu');
     return String(text ?? '').replace(re, '$1{{user}}');
 }
@@ -105,13 +105,24 @@ export function scrubPersona(text, personaName, keep = '') {
 // Every persona name you have, not just the one in use: a chat can mention
 // any of them. Full names first, then their single words ("Ordelia Lys",
 // then "Ordelia" and "Lys"), skipping words that are part of `keep`.
+// Common words never count as a name, even if a persona's name has one in it
+// ("The Wanderer" must not turn every "the" into {{user}}).
+const NOT_NAMES = new Set(('a an the and or but of to in on at by for with from into over under her his him she he it its they them their you your my me we us our this that these those who what is are was were be been not no yes so as if then than very just all any some one two new old big little young lady lord sir miss mister mr mrs ms dr user player anon anonymous persona narrator stranger traveler traveller guest someone nobody default ' +
+    'girl boy man woman kid cat dog fox wolf red blue black white green gold silver dark light night day sun moon star rose lily ivy hope faith joy grace dawn summer winter autumn spring sky rain storm snow').split(' '));
+
+function isName(w) {
+    return w.length >= 3 && /^\p{Lu}/u.test(w) && !NOT_NAMES.has(w.toLowerCase());
+}
+
 export function personaNames(ctx, keep = '') {
     const kept = new Set(String(keep).toLowerCase().split(/\s+/).filter(Boolean));
     const full = new Set([ctx.name1, ...Object.values(ctx.powerUserSettings?.personas ?? {})]
-        .map(n => String(n ?? '').trim()).filter(n => n.length >= 2));
+        .map(n => String(n ?? '').trim())
+        .filter(n => n.length >= 2 && !NOT_NAMES.has(n.toLowerCase())));
     const words = new Set();
     for (const n of full) {
-        for (const w of n.split(/\s+/)) if (w.length >= 3 && !kept.has(w.toLowerCase())) words.add(w);
+        if (!n.includes(' ')) continue;
+        for (const w of n.split(/\s+/)) if (isName(w) && !kept.has(w.toLowerCase())) words.add(w);
     }
     return [...new Set([...full, ...words])].filter(n => n.toLowerCase() !== String(keep).trim().toLowerCase())
         .sort((a, b) => b.length - a.length);
