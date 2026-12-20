@@ -270,17 +270,66 @@ export const NAI_MODELS = [
 export const NAI_SIZE = { width: 832, height: 1216 };
 const NAI_NEGATIVE = 'lowres, artistic error, scan artifacts, worst quality, bad quality, jpeg artifacts, multiple views, very displeasing, adversarial noise, unfinished, displeasing, chromatic aberration, logo, dated, signature, text, watermark, multiple girls, multiple boys';
 
-// The AI's tags plus your style, in NovelAI's order: who, looks, framing,
-// style, quality.
-export function naiPrompt(tags, style) {
+export const NAI_FRAMES = [
+    ['portrait', 'Close-up', 'portrait, looking at viewer'],
+    ['upper', 'Upper body', 'upper body, looking at viewer'],
+    ['full', 'Full body', 'full body, standing'],
+];
+
+// The AI's tags as NovelAI likes them: who, then looks, spaces not underscores.
+export function naiTagText(tags) {
     const t = (x) => String(x).replace(/_/g, ' ').trim();
-    return [
-        tags.count, 'solo',
-        ...tags.key.map(t), ...tags.more.map(t),
-        'upper body', 'looking at viewer',
-        String(style ?? '').trim(),
-        'very aesthetic', 'masterpiece', 'no text',
-    ].filter(Boolean).join(', ');
+    return [tags.count, 'solo', ...tags.key.map(t), ...tags.more.map(t)].filter(Boolean).join(', ');
+}
+
+// Tags, framing, your style, quality: NovelAI's usual order.
+export function naiPrompt(tags, style, frame = 'upper') {
+    const text = typeof tags === 'string' ? tags : naiTagText(tags);
+    const framing = (NAI_FRAMES.find(f => f[0] === frame) ?? NAI_FRAMES[1])[2];
+    return [text.trim().replace(/,\s*$/, ''), framing, String(style ?? '').trim(), 'very aesthetic, masterpiece, no text']
+        .filter(Boolean).join(', ');
+}
+
+// Is a NovelAI key saved in SillyTavern, and what plan is it on?
+// { ok, tier, tierName, anlas, unlimited } or { ok: false, missing | wrong }.
+export async function naiStatus(ctx) {
+    let res;
+    try {
+        res = await fetch('/api/novelai/status', {
+            method: 'POST',
+            headers: ctx.getRequestHeaders ? ctx.getRequestHeaders() : { 'Content-Type': 'application/json' },
+            body: '{}',
+        });
+    } catch {
+        return { ok: false, offline: true };
+    }
+    if (res.status === 400) return { ok: false, missing: true };
+    if (!res.ok) return { ok: false, offline: true };
+    const data = await res.json().catch(() => ({ error: true }));
+    if (data?.error) return { ok: false, wrong: true };
+    const tier = Number(data.tier ?? 0);
+    const anlas = Number(data.trainingStepsLeft?.fixedTrainingStepsLeft ?? 0) + Number(data.trainingStepsLeft?.purchasedTrainingSteps ?? 0);
+    return {
+        ok: true,
+        tier,
+        tierName: ['Paper (free trial)', 'Tablet', 'Scroll', 'Opus'][tier] ?? `tier ${tier}`,
+        anlas,
+        unlimited: !!data.perks?.unlimitedImageGeneration || tier >= 3,
+        active: data.active !== false,
+    };
+}
+
+// Saves the key the same way SillyTavern's API Connections does, without
+// switching your chat API.
+export async function naiSaveKey(ctx, key) {
+    const res = await fetch('/api/secrets/write', {
+        method: 'POST',
+        headers: ctx.getRequestHeaders ? ctx.getRequestHeaders() : { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: 'api_key_novel', value: key.trim(), label: 'NovelAI (UI Overhaul)' }),
+    });
+    if (!res.ok) throw new Error(res.status === 403
+        ? 'SillyTavern doesn\'t allow saving keys from here (allowKeysExposure / secrets are locked). Save it under API Connections → NovelAI instead.'
+        : `SillyTavern didn't save the key (${res.status}).`);
 }
 
 function naiError(status, text) {

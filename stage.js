@@ -152,6 +152,7 @@ export function createStage(h) {
             <header class="uix-home-top">
                 <button type="button" class="uix-persona" data-act="persona" title="Switch persona"></button>
                 <div class="uix-wordmark">Stage</div>
+                <button type="button" class="uix-icon" data-act="nai" title="NovelAI pictures"><i class="fa-solid fa-wand-magic-sparkles"></i></button>
                 <button type="button" class="uix-icon" data-act="backstage" title="Backstage (all settings)"><i class="fa-solid fa-gear"></i></button>
             </header>
             <div class="uix-home-body">
@@ -224,6 +225,15 @@ export function createStage(h) {
         els = { home, bar, backstage, sheetHead, menu, quick };
 
         for (const root of [home, bar, backstage, sheetHead, menu]) root.addEventListener('click', onClick);
+        // Hold a card on Home for its picture options.
+        home.addEventListener('contextmenu', (e) => {
+            const card = e.target.closest('.uix-card[data-profile]');
+            const ch = card && h.ctx().characters?.[Number(card.dataset.profile)];
+            if (!ch) return;
+            e.preventDefault();
+            navigator.vibrate?.(15);
+            picMenu(ch.avatar);
+        });
         discover.bind(home, menu);
         bindAccents();
         quick.addEventListener('click', onQuick);
@@ -748,6 +758,7 @@ export function createStage(h) {
             row('n:url', 'fa-cloud-arrow-down', 'Import from a link', 'Chub, JanitorAI and other sites'),
             row('n:group', 'fa-users', 'New group', 'Several characters in one chat'),
             row('n:lore', 'fa-book-atlas', 'Generate a lorebook', 'Races, kingdoms, places… written by the AI'),
+            row('n:nai', 'fa-wand-magic-sparkles', 'NovelAI pictures', 'Set up NovelAI, or make pictures of anyone'),
             row('n:crossover', 'fa-code-merge', 'Crossover', 'Two characters in one story, with AI ideas'),
         ]);
     }
@@ -1692,7 +1703,27 @@ export function createStage(h) {
 
     // ---------- input handling ----------
 
+    // Tapping a portrait (a profile's picture, or holding a card on Home)
+    // offers every way to give them a new one.
+    function picMenu(avatar) {
+        const ch = h.ctx().characters?.find(x => x?.avatar === avatar);
+        if (!ch || !h.creator) return;
+        profileFor = null;
+        sheet(`${ch.name}'s picture`, [
+            row(`pic:danbooru:${esc(avatar)}`, 'fa-paintbrush', 'Find real art', 'Six pieces from Danbooru that match their looks; no AI art'),
+            ...(h.creator.look ? [row(`pic:nai:${esc(avatar)}`, 'fa-wand-magic-sparkles', 'Generate with NovelAI', 'Six pictures from their card, free on Opus')] : []),
+            ...(h.creator.nai ? [row(`pic:tab:${esc(avatar)}`, 'fa-sliders', 'NovelAI tab', 'Edit the tags, framing and style yourself')] : []),
+            row(`pic:upload:${esc(avatar)}`, 'fa-upload', 'Set from phone', 'Pick an image; it\'s cropped to portrait shape'),
+            row(`pic:web:${esc(avatar)}`, 'fa-magnifying-glass', 'Search the web', 'Search ideas for Google Images, Pinterest, DuckDuckGo'),
+        ]);
+    }
+
     async function onClick(event) {
+        const pic = event.target.closest('.uix-prof-head .uix-prof-pic');
+        if (pic && profileFor !== null) {
+            const ch = h.ctx().characters?.[profileFor];
+            if (ch) return picMenu(ch.avatar);
+        }
         const t = event.target.closest('[data-act], [data-open], [data-like], [data-sort], [data-tag], [data-drawer], [data-persona], [data-profile], [data-hook], [data-untag], [data-rewrite], [data-mkcard], [data-joincast], [data-jump], [data-accentfor]');
         if (!t) return;
         if (t.dataset.like) {
@@ -1759,11 +1790,23 @@ export function createStage(h) {
             if (which === 'ai') return h.creator?.open();
             if (which === 'crossover') return discover.openCrossover();
             if (which === 'lore') return h.lore?.open();
+            if (which === 'nai') return h.creator?.nai();
             if (which === 'find') return h.finder?.open();
             if (which === 'import') return clickId('character_import_button');
             if (which === 'url') return clickId('external_import_button');
             if (which === 'create') return openFromCharacterPanel('rm_button_create');
             if (which === 'group') return openFromCharacterPanel('rm_button_group_chats');
+        }
+        if (act.startsWith('pic:')) {
+            const [, how, avatar] = act.match(/^pic:(\w+):(.+)$/) ?? [];
+            closeMenu();
+            if (!avatar) return;
+            if (how === 'danbooru') return h.creator.look(avatar, 'danbooru');
+            if (how === 'nai') return h.creator.look(avatar, 'nai');
+            if (how === 'tab') return h.creator.nai(avatar);
+            if (how === 'upload') return h.creator.upload(avatar);
+            if (how === 'web') return h.creator.picture(avatar);
+            return;
         }
         if (act.startsWith('nf:')) {
             closeMenu();
@@ -1799,6 +1842,7 @@ export function createStage(h) {
             case 'card': closeMenu(); return openCard();
             case 'cast': return castSheet();
             case 'findcards': return h.finder?.open();
+            case 'nai': return h.creator?.nai();
             case 'lorechat': closeMenu(); return h.lore?.open({ source: 'chat' });
             case 'lorechar': {
                 const ch = h.ctx().characters?.[profileFor];

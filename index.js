@@ -4,7 +4,7 @@
 // a per-card Like Tracker. It only adds styles and small buttons: it never
 // moves SillyTavern's own elements, so other extensions keep working.
 
-const VERSION = '2.19.0';
+const VERSION = '2.20.0';
 const MODULE = 'ui_overhaul';
 
 import { createStage } from './stage.js';
@@ -838,6 +838,7 @@ function buildSettings() {
                     <button type="button" class="menu_button" id="uio-find"><i class="fa-solid fa-compass"></i> Find new cards</button>
                     <button type="button" class="menu_button" id="uio-lore"><i class="fa-solid fa-book-atlas"></i> Generate a lorebook</button>
                     <button type="button" class="menu_button" id="uio-findpic"><i class="fa-solid fa-image"></i> Picture for this character</button>
+                    <button type="button" class="menu_button" id="uio-nai"><i class="fa-solid fa-wand-magic-sparkles"></i> NovelAI pictures</button>
                 </div>
                 <label class="checkbox_label"><input type="checkbox" data-k="castNudge"> <span>Offer a card when someone new turns up in a Stage chat<br><small>A bar above the message box asks whether to write their card and turn the chat into a group (or add them to the group). Asking out of character works too: “(OOC: make a card for Mira)”.</small></span></label>
                 <b>Accents</b>
@@ -886,6 +887,7 @@ function buildSettings() {
     });
     wrap.querySelector('#uio-wrap').addEventListener('click', () => wrapped.make());
     wrap.querySelector('#uio-generate').addEventListener('click', () => creator.open());
+    wrap.querySelector('#uio-nai').addEventListener('click', () => creator.nai());
     wrap.querySelector('#uio-lore').addEventListener('click', () => lore.open());
     wrap.querySelector('#uio-find').addEventListener('click', () => finder.open());
     wrap.querySelector('#uio-findpic').addEventListener('click', () => {

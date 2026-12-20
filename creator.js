@@ -12,7 +12,7 @@
 
 import { ask, cut, personaInfo, scrubPersona, BLUNT, CARD_PRONOUNS, ANY_USER } from './ai.js';
 import { ACCENTS, STRENGTH_NAMES } from './accents.js';
-import { createLookSearch, fetchPicture, rewriteLooks, showable, knownSrc, naiImage, naiPrompt, NAI_MODELS, NAI_SIZE } from './looks.js';
+import { createLookSearch, fetchPicture, rewriteLooks, showable, knownSrc, naiImage, naiPrompt, naiTagText, naiStatus, naiSaveKey, writeTags, NAI_MODELS, NAI_SIZE, NAI_FRAMES } from './looks.js';
 
 const TONES = ['Sweet', 'Teasing', 'Bratty', 'Dark', 'Chaotic', 'Wholesome', 'Dominant', 'Submissive', 'Yandere', 'Slow burn'];
 const SETTINGS = ['Modern', 'Fantasy', 'Sci-fi', 'Historical', 'School', 'Supernatural', 'Post-apocalyptic', 'Office'];
@@ -42,6 +42,7 @@ export function createCreator(h) {
         refDesc: '',      // what the vision model saw
         artCredit: null,  // { artist, link } of a picked piece of art
         art: null,        // art picks: { mode, back, search, items, picked, explicit, busy, error, newDesc, asPortrait, dataUrl }
+        nai: { status: null, who: '', tags: '', tagsFor: '', results: [], sel: null, gen: null, busy: '', error: '', keyBusy: false },
     };
 
     // ---------- shell ----------
@@ -66,11 +67,11 @@ export function createCreator(h) {
 
     function render() {
         ensure();
-        const views = { idea: viewIdea, drafting: viewBusy, preview: viewPreview, done: viewDone, picture: viewPicture, art: viewArt, artReview: viewArtReview };
+        const views = { idea: viewIdea, drafting: viewBusy, preview: viewPreview, done: viewDone, picture: viewPicture, art: viewArt, artReview: viewArtReview, nai: viewNai };
         root.innerHTML = `
             <header class="uic-top">
                 <button type="button" class="uic-icon" data-c="close" title="Close"><i class="fa-solid fa-xmark"></i></button>
-                <b>${st.view === 'picture' ? 'Picture' : st.view === 'art' || st.view === 'artReview' ? 'Art picks' : 'New character'}</b>
+                <b>${st.view === 'nai' ? 'NovelAI' : st.view === 'picture' ? 'Picture' : st.view === 'art' || st.view === 'artReview' ? 'Find a look' : 'New character'}</b>
                 <span></span>
             </header>
             <div class="uic-body">${views[st.view]()}</div>`;
@@ -256,6 +257,87 @@ export function createCreator(h) {
                     : '<button type="button" class="uic-ghost" data-c="art-more"><i class="fa-solid fa-rotate"></i> 6 more</button>'}
             </div>
             <button type="button" class="uic-primary" data-c="art-use"${a.picked === null || gen ? ' disabled' : ''}><i class="fa-solid fa-wand-magic-sparkles"></i> Use this look</button>`;
+    }
+
+    // ---------- NovelAI tab ----------
+
+    function naiSetup(stt) {
+        return `
+            <div class="uic-nai-status uic-nai-warn">
+                <i class="fa-solid fa-plug-circle-xmark"></i>
+                <div><b>${stt?.wrong ? 'Your NovelAI key didn\'t work' : stt?.offline ? 'Couldn\'t reach SillyTavern' : 'NovelAI isn\'t set up yet'}</b>
+                <small>${stt?.wrong ? 'It may be mistyped or expired. Paste a fresh one below.' : stt?.offline ? 'Check that SillyTavern is running, then check again.' : 'Four steps, about two minutes.'}</small></div>
+            </div>
+            <ol class="uic-steps">
+                <li><b>Have a NovelAI subscription.</b> Pictures are free on <b>Opus</b> (one at a time, normal size, 28 steps — this app always uses those). Other plans pay Anlas per picture.</li>
+                <li><b>Get your API token.</b> On <a href="https://novelai.net" target="_blank" rel="noopener">novelai.net</a>, log in, tap the <i class="fa-solid fa-gear"></i> gear (User Settings) → <b>Account</b> → <b>Get Persistent API Token</b>, and copy it. It starts with <code>pst-</code>.</li>
+                <li><b>Paste it here and save.</b> It's kept in SillyTavern's secrets, the same place API Connections keeps it. Your chat API (DeepSeek) isn't changed.
+                    <div class="uic-row uic-key-row">
+                        <input class="uic-in" type="password" data-f="naiKey" placeholder="pst-…" autocomplete="off" autocapitalize="off" spellcheck="false">
+                        <button type="button" class="uic-primary uic-small" data-c="nai-key"${st.nai.keyBusy ? ' disabled' : ''}>${st.nai.keyBusy ? '<i class="fa-solid fa-spinner fa-spin"></i>' : 'Save'}</button>
+                    </div>
+                </li>
+                <li><b>Done.</b> This screen checks the connection by itself after saving; or tap <b>Check again</b>.</li>
+            </ol>
+            ${st.nai.error ? `<p class="uic-err">${esc(st.nai.error)}</p>` : ''}
+            <button type="button" class="uic-ghost" data-c="nai-check"><i class="fa-solid fa-rotate"></i> Check again</button>`;
+    }
+
+    function viewNai() {
+        const n = st.nai;
+        const stt = n.status;
+        if (!stt || stt === 'checking') return `<div class="uic-busy"><i class="fa-solid fa-plug"></i><h2>Checking your NovelAI connection…</h2></div>`;
+        if (!stt.ok) return naiSetup(stt);
+        const s = h.settings();
+        const c = h.ctx();
+        const chars = (c.characters ?? []).map((x, i) => ({ i, name: x?.name, avatar: x?.avatar })).filter(x => x.name).sort((a, b) => a.name.localeCompare(b.name));
+        const who = chars.find(x => x.avatar === n.who);
+        const frame = s.naiFrame ?? 'upper';
+        const sel = n.sel !== null ? n.results[n.sel] : null;
+        return `
+            <div class="uic-nai-status${stt.unlimited ? '' : ' uic-nai-warn'}">
+                <i class="fa-solid ${stt.unlimited ? 'fa-circle-check' : 'fa-coins'}"></i>
+                <div><b>Connected · ${esc(stt.tierName)}</b>
+                <small>${stt.unlimited ? 'Pictures here are free (0 Anlas).' : `Each picture costs Anlas on this plan. Balance: ${stt.anlas.toLocaleString()}.`}${stt.unlimited && stt.anlas ? ` Anlas: ${stt.anlas.toLocaleString()}.` : ''}</small></div>
+                <button type="button" class="uic-icon" data-c="nai-check" title="Check again"><i class="fa-solid fa-rotate"></i></button>
+            </div>
+            <div class="uic-field">
+                <div class="uic-label"><span>Who</span></div>
+                <select class="uic-in" data-f="naiWho">
+                    <option value="">Nobody in particular (just my tags)</option>
+                    ${chars.map(x => `<option value="${esc(x.avatar)}"${x.avatar === n.who ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}
+                </select>
+            </div>
+            <div class="uic-field">
+                <div class="uic-label"><span>Tags</span>${who ? `<button type="button" class="uic-reroll" data-c="nai-tags"${n.busy ? ' disabled' : ''} title="Write tags from ${esc(who.name)}'s card">${n.busy ? '<i class="fa-solid fa-feather-pointed uic-writing"></i>' : '<i class="fa-solid fa-rotate"></i>'}</button>` : ''}</div>
+                <textarea class="uic-in" data-f="naiTags" rows="3" placeholder="${who ? 'The AI writes these from the card…' : 'e.g. 1girl, solo, fox ears, silver hair, red eyes, thief outfit'}">${esc(n.tags)}</textarea>
+            </div>
+            <div class="uic-field">
+                <div class="uic-label"><span>Art style / artists</span></div>
+                <input class="uic-in" data-f="naiStyle" value="${esc(s.naiStyle ?? '')}" placeholder="e.g. artist:ningen mame, watercolor, flat color" autocomplete="off">
+            </div>
+            <div class="uic-chips">${NAI_FRAMES.map(([id, label]) => `<button type="button" class="uic-chip${frame === id ? ' uic-on' : ''}" data-c="nai-frame" data-v="${id}">${label}</button>`).join('')}</div>
+            <p class="uic-dim">${NAI_SIZE.width}×${NAI_SIZE.height}, 28 steps, one at a time.</p>
+            ${n.error ? `<p class="uic-err">${esc(n.error)}</p>` : ''}
+            <div class="uic-actions">
+                ${n.gen
+                    ? `<button type="button" class="uic-ghost" data-c="nai-stop"><i class="fa-solid fa-stop"></i> Stop (${n.gen.done}/${n.gen.total})</button>`
+                    : `<button type="button" class="uic-ghost" data-c="nai-run" data-v="1"${n.tags.trim() ? '' : ' disabled'}><i class="fa-solid fa-wand-magic-sparkles"></i> Generate 1</button>
+                       <button type="button" class="uic-primary" data-c="nai-run" data-v="4"${n.tags.trim() ? '' : ' disabled'}><i class="fa-solid fa-wand-magic-sparkles"></i> Generate 4</button>`}
+            </div>
+            ${n.results.length || n.gen ? `<div class="uic-art">${n.gen ? `<div class="uic-art-pick uic-art-wait"><span class="uic-art-miss"><i class="fa-solid fa-spinner fa-spin"></i></span></div>` : ''}${n.results.map((r, i) => `
+                <button type="button" class="uic-art-pick${n.sel === i ? ' uic-on' : ''}" data-nai="${i}"><img src="${r.src}" alt=""></button>`).join('')}</div>` : ''}
+            ${sel ? `
+                <div class="uic-nai-actions">
+                    ${sel.who ? `<button type="button" class="uic-primary" data-c="nai-portrait"><i class="fa-solid fa-user"></i> Make it ${esc(c.characters?.find(x => x?.avatar === sel.who)?.name ?? 'their')}'s portrait</button>
+                    <button type="button" class="uic-ghost" data-c="nai-look"><i class="fa-solid fa-wand-magic-sparkles"></i> Portrait + rewrite their looks to match</button>` : ''}
+                    <button type="button" class="uic-ghost" data-c="nai-save"><i class="fa-solid fa-download"></i> Save to phone</button>
+                </div>` : ''}
+            <details class="uic-more-opts">
+                <summary>Options</summary>
+                <label class="uic-check"><input type="checkbox" data-f="naiExplicit"${s.naiExplicit ? ' checked' : ''}> Allow explicit pictures</label>
+                <label class="uic-row-label">Model <select class="uic-in" data-f="naiModel">${NAI_MODELS.map(([id, label]) => `<option value="${id}"${(s.naiModel ?? NAI_MODELS[0][0]) === id ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+            </details>`;
     }
 
     function viewArtReview() {
@@ -607,13 +689,13 @@ export function createCreator(h) {
         return { name: ch?.name ?? '', looks: ch?.description || ch?.data?.description || '' };
     }
 
-    async function artOpen(mode) {
+    async function artOpen(mode, forceSource = null) {
         if (mode === 'card') {
             const c = h.ctx();
             const index = (c.characters ?? []).findIndex(x => x?.avatar === st.avatar);
             try { if (index >= 0 && c.unshallowCharacter) await c.unshallowCharacter(index); } catch { /* use what's loaded */ }
         }
-        const source = h.settings().artSource === 'nai' ? 'nai' : 'danbooru';
+        const source = forceSource ?? (h.settings().artSource === 'nai' ? 'nai' : 'danbooru');
         st.art = { mode, back: st.view, source, search: createLookSearch(h.ctx), items: [], picked: null, explicit: st.art?.explicit ?? false, busy: '', error: '', newDesc: '', asPortrait: true, dataUrl: null, gen: null, danbooru: null, nai: null };
         st.view = 'art';
         if (source === 'nai') return render();
@@ -763,7 +845,7 @@ export function createCreator(h) {
             if (c.getOneCharacter) await c.getOneCharacter(ch.avatar);
             else ch.description = a.newDesc;
             a.busy = '';
-            st.view = 'picture';
+            st.view = a.back === 'nai' ? 'nai' : 'picture';
             render();
             window.toastr?.success(`${ch.name}'s looks now match the art${a.asPortrait ? ', and it\'s their portrait' : ''}.`);
             h.refresh?.();
@@ -773,6 +855,146 @@ export function createCreator(h) {
         }
         a.busy = '';
         render();
+    }
+
+    // ---------- NovelAI tab: logic ----------
+
+    async function naiCheck() {
+        st.nai.status = 'checking';
+        st.nai.error = '';
+        render();
+        st.nai.status = await naiStatus(h.ctx());
+        render();
+    }
+
+    async function naiKey() {
+        const input = root.querySelector('[data-f="naiKey"]');
+        const key = String(input?.value ?? '').trim();
+        if (!key) {
+            st.nai.error = 'Paste your API token first.';
+            return render();
+        }
+        if (!/^pst-/i.test(key) && !confirm('NovelAI API tokens usually start with "pst-". Save this anyway?')) return;
+        st.nai.keyBusy = true;
+        st.nai.error = '';
+        render();
+        try {
+            await naiSaveKey(h.ctx(), key);
+            st.nai.keyBusy = false;
+            await naiCheck();
+            if (st.nai.status?.wrong) st.nai.error = 'Saved, but NovelAI didn\'t accept that token. Copy it again from novelai.net and paste the whole thing.';
+            render();
+            return;
+        } catch (err) {
+            st.nai.error = String(err?.message ?? err);
+        }
+        st.nai.keyBusy = false;
+        render();
+    }
+
+    async function naiTags() {
+        const n = st.nai;
+        const c = h.ctx();
+        const index = (c.characters ?? []).findIndex(x => x?.avatar === n.who);
+        if (index < 0) return;
+        n.busy = 'tags';
+        n.error = '';
+        render();
+        try {
+            try { if (c.unshallowCharacter) await c.unshallowCharacter(index); } catch { /* use what's loaded */ }
+            const ch = h.ctx().characters[index];
+            const looks = ch.description || ch.data?.description || '';
+            if (looks.trim().length < 20) throw new Error(`${ch.name}'s card has no description to read their looks from. Type tags yourself.`);
+            n.tags = naiTagText(await writeTags(h.ctx(), ch.name, looks));
+            n.tagsFor = n.who;
+        } catch (err) {
+            n.error = String(err?.message ?? err);
+        }
+        n.busy = '';
+        render();
+    }
+
+    async function naiRun(count) {
+        const n = st.nai;
+        if (n.gen || !n.tags.trim()) return;
+        const s = h.settings();
+        const gen = { total: count, done: 0, stop: false };
+        n.gen = gen;
+        n.error = '';
+        n.sel = null;
+        render();
+        const prompt = naiPrompt(n.tags, s.naiStyle, s.naiFrame ?? 'upper');
+        const who = n.who;
+        while (gen.done < gen.total && !gen.stop) {
+            try {
+                const src = await naiImage(h.ctx(), { prompt, explicit: !!s.naiExplicit, model: s.naiModel ?? NAI_MODELS[0][0] });
+                n.results.unshift({ src, who, prompt });
+                if (n.sel !== null) n.sel += 1;
+                gen.done += 1;
+            } catch (err) {
+                n.error = String(err?.message ?? err);
+                break;
+            }
+            if (st.view === 'nai') render();
+        }
+        n.gen = null;
+        if (st.view === 'nai') render();
+    }
+
+    async function naiPortrait(rewrite) {
+        const n = st.nai;
+        const r = n.results[n.sel];
+        if (!r?.who) return;
+        if (rewrite) {
+            // Same steps as Find a look: read the picture, rewrite the looks,
+            // review, save; then back here.
+            const c = h.ctx();
+            const index = (c.characters ?? []).findIndex(x => x?.avatar === r.who);
+            try { if (index >= 0 && c.unshallowCharacter) await c.unshallowCharacter(index); } catch { /* use what's loaded */ }
+            st.avatar = r.who;
+            st.art = { mode: 'card', back: 'nai', source: 'nai', search: createLookSearch(h.ctx), items: [{ id: 'nai-tab', thumbs: [r.src], full: r.src, artist: 'NovelAI', link: null }], picked: 0, explicit: false, busy: '', error: '', newDesc: '', asPortrait: true, dataUrl: null, gen: null };
+            st.view = 'art';
+            return artUse();
+        }
+        n.busy = 'portrait';
+        n.error = '';
+        render();
+        try {
+            await uploadBlob(r.who, await (await fetch(r.src)).blob());
+            const name = h.ctx().characters?.find(x => x?.avatar === r.who)?.name ?? 'Their';
+            window.toastr?.success(`${name}'s portrait is set.`);
+        } catch (err) {
+            n.error = String(err?.message ?? err);
+        }
+        n.busy = '';
+        render();
+    }
+
+    function naiDownload() {
+        const r = st.nai.results[st.nai.sel];
+        if (!r) return;
+        const a = document.createElement('a');
+        a.href = r.src;
+        const name = h.ctx().characters?.find(x => x?.avatar === r.who)?.name ?? 'novelai';
+        a.download = `${name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'novelai'} ${Date.now()}.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+    }
+
+    function openNai(avatar = null) {
+        st.view = 'nai';
+        if (avatar) {
+            if (st.nai.who !== avatar) {
+                st.nai.who = avatar;
+                st.nai.tags = '';
+            }
+        }
+        show();
+        render();
+        naiCheck().then(() => {
+            if (st.nai.status?.ok && st.nai.who && !st.nai.tags.trim()) naiTags();
+        });
     }
 
     // ---------- input ----------
@@ -786,6 +1008,23 @@ export function createCreator(h) {
         if (t.dataset.f === 'refAsPortrait') st.refAsPortrait = t.checked;
         if (t.dataset.f === 'artPortrait' && st.art) st.art.asPortrait = t.checked;
         if (t.dataset.f === 'artDesc' && st.art) st.art.newDesc = t.value;
+        if (t.dataset.f === 'naiTags') {
+            st.nai.tags = t.value;
+            for (const b of root.querySelectorAll('[data-c="nai-run"]')) b.toggleAttribute('disabled', !t.value.trim() || !!st.nai.gen);
+        }
+        if (t.dataset.f === 'naiWho') {
+            st.nai.who = t.value;
+            st.nai.sel = null;
+            if (t.value && st.nai.tagsFor !== t.value) {
+                st.nai.tags = '';
+                return naiTags();
+            }
+            return render();
+        }
+        if (t.dataset.f === 'naiExplicit') {
+            h.settings().naiExplicit = t.checked;
+            h.save();
+        }
         if (t.dataset.f === 'naiStyle') {
             h.settings().naiStyle = t.value;
             h.save();
@@ -810,7 +1049,7 @@ export function createCreator(h) {
     }
 
     function onClick(e) {
-        const t = e.target.closest('[data-c], [data-chip], [data-reroll], [data-search], [data-art]');
+        const t = e.target.closest('[data-c], [data-chip], [data-reroll], [data-search], [data-art], [data-nai]');
         if (!t) return;
         if (t.dataset.chip) {
             const set = t.dataset.chip === 'tone' ? st.tones : st.places;
@@ -820,6 +1059,11 @@ export function createCreator(h) {
             return;
         }
         if (t.dataset.reroll) return reroll(t.dataset.reroll);
+        if (t.dataset.nai !== undefined) {
+            const i = Number(t.dataset.nai);
+            st.nai.sel = st.nai.sel === i ? null : i;
+            return render();
+        }
         if (t.dataset.art !== undefined) {
             if (st.art.busy) return;
             const i = Number(t.dataset.art);
@@ -856,10 +1100,22 @@ export function createCreator(h) {
                 return render();
             case 'create': return create();
             case 'art-src': return artSource(t.dataset.v);
-            case 'nai-go': return naiGo();
+            case 'nai-check': return naiCheck();
+            case 'nai-key': return naiKey();
+            case 'nai-tags': return naiTags();
+            case 'nai-run': return naiRun(Number(t.dataset.v) || 1);
             case 'nai-stop':
+                if (st.nai.gen) st.nai.gen.stop = true;
                 if (st.art?.gen) st.art.gen.stop = true;
                 return;
+            case 'nai-frame':
+                h.settings().naiFrame = t.dataset.v;
+                h.save();
+                return render();
+            case 'nai-portrait': return st.nai.busy ? null : naiPortrait(false);
+            case 'nai-look': return st.nai.busy ? null : naiPortrait(true);
+            case 'nai-save': return naiDownload();
+            case 'nai-go': return naiGo();
             case 'art-draft': return artOpen('draft');
             case 'art-card': return artOpen('card');
             case 'art-more': return st.art?.busy ? null : artMore();
@@ -903,6 +1159,16 @@ export function createCreator(h) {
             setTimeout(() => root.querySelector('.uic-idea')?.focus(), 50);
         },
         picture: (avatar) => picture(avatar),
+        // Find a look for an existing card, on the Real art or NovelAI tab.
+        look: async (avatar, source = 'danbooru') => {
+            st.avatar = avatar;
+            st.view = 'picture';
+            st.queries = h.settings().pictureQueries?.[avatar] ?? null;
+            show();
+            await artOpen('card', source);
+            if (source === 'nai') naiGo();
+        },
+        nai: (avatar) => openNai(avatar),
         upload: (avatar) => {
             st.avatar = avatar;
             st.view = 'picture';

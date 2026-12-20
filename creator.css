@@ -548,3 +548,81 @@
 .uic-row-label select {
     flex: 1;
 }
+
+/* ---------- NovelAI tab ---------- */
+
+.uic-nai-status {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    margin-bottom: 14px;
+    border: 1px solid var(--c-line);
+    border-radius: 16px;
+    background: var(--c-card);
+}
+
+.uic-nai-status > i {
+    font-size: 1.4em;
+    color: #5fd38d;
+}
+
+.uic-nai-status.uic-nai-warn > i {
+    color: #f0b35a;
+}
+
+.uic-nai-status > div {
+    flex: 1;
+    min-width: 0;
+}
+
+.uic-nai-status small {
+    display: block;
+    color: var(--c-dim);
+    margin-top: 2px;
+}
+
+.uic-steps {
+    margin: 0 0 14px;
+    padding-left: 22px;
+    line-height: 1.45;
+}
+
+.uic-steps li {
+    margin-bottom: 12px;
+}
+
+.uic-steps a {
+    color: var(--c-accent);
+}
+
+.uic-steps code {
+    padding: 1px 5px;
+    border-radius: 6px;
+    background: var(--c-card);
+}
+
+.uic-key-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.uic-key-row input {
+    flex: 1;
+    min-width: 0;
+}
+
+.uic-nai-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 6px 0 10px;
+}
+
+.uic-key-row .uic-primary {
+    width: auto;
+    flex: 0 0 auto;
+    margin: 0;
+    padding: 0 18px;
+}
