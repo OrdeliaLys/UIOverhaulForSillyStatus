@@ -12,6 +12,7 @@
 
 import { ask, cut, personaInfo, scrubPersona, BLUNT, CARD_PRONOUNS, ANY_USER } from './ai.js';
 import { ACCENTS, STRENGTH_NAMES } from './accents.js';
+import { createLookSearch, fetchPicture, rewriteLooks } from './looks.js';
 
 const TONES = ['Sweet', 'Teasing', 'Bratty', 'Dark', 'Chaotic', 'Wholesome', 'Dominant', 'Submissive', 'Yandere', 'Slow burn'];
 const SETTINGS = ['Modern', 'Fantasy', 'Sci-fi', 'Historical', 'School', 'Supernatural', 'Post-apocalyptic', 'Office'];
@@ -39,6 +40,8 @@ export function createCreator(h) {
         ref: null,        // reference picture as a data URL
         refAsPortrait: true,
         refDesc: '',      // what the vision model saw
+        artCredit: null,  // { artist, link } of a picked piece of art
+        art: null,        // art picks: { mode, back, search, items, picked, explicit, busy, error, newDesc, asPortrait, dataUrl }
     };
 
     // ---------- shell ----------
@@ -63,11 +66,11 @@ export function createCreator(h) {
 
     function render() {
         ensure();
-        const views = { idea: viewIdea, drafting: viewBusy, preview: viewPreview, done: viewDone, picture: viewPicture };
+        const views = { idea: viewIdea, drafting: viewBusy, preview: viewPreview, done: viewDone, picture: viewPicture, art: viewArt, artReview: viewArtReview };
         root.innerHTML = `
             <header class="uic-top">
                 <button type="button" class="uic-icon" data-c="close" title="Close"><i class="fa-solid fa-xmark"></i></button>
-                <b>${st.view === 'picture' ? 'Picture' : 'New character'}</b>
+                <b>${st.view === 'picture' ? 'Picture' : st.view === 'art' || st.view === 'artReview' ? 'Art picks' : 'New character'}</b>
                 <span></span>
             </header>
             <div class="uic-body">${views[st.view]()}</div>`;
@@ -109,6 +112,7 @@ export function createCreator(h) {
         return `
             <p class="uic-dim">Edit anything, or reroll one part. Nothing is saved until you create the card.</p>
             ${st.ref ? `<details class="uic-seen"><summary><img src="${st.ref}" alt=""> What the AI saw in your picture</summary><p>${esc(st.refDesc)}</p></details>` : ''}
+            <button type="button" class="uic-ghost" data-c="art-draft"${st.busy ? ' disabled' : ''}><i class="fa-solid fa-palette"></i> Find art for their look <small>(6 picks, no AI art)</small></button>
             ${FIELDS.map(([k, label, rows]) => `
                 <div class="uic-field">
                     <div class="uic-label"><span>${label}</span>
@@ -159,6 +163,8 @@ export function createCreator(h) {
                 <div class="uic-portrait uic-small">${portrait(st.avatar)}</div>
                 <div><h2>${esc(ch?.name ?? '')}</h2><p class="uic-dim">Search ideas written from the card. Tap one to search; save an image you like, then set it here.</p></div>
             </div>
+            <button type="button" class="uic-primary" data-c="art-card"${st.busy ? ' disabled' : ''}><i class="fa-solid fa-palette"></i> 6 art picks for their look</button>
+            <p class="uic-dim">Real artists' work only (AI art left out). Pick one and their looks are rewritten to match it.</p>
             ${st.busy ? viewBusy() : q?.length ? q.map((query, i) => `
                 <div class="uic-query">
                     <b>${esc(query)}</b>
@@ -168,6 +174,49 @@ export function createCreator(h) {
             <div class="uic-actions">
                 <button type="button" class="uic-ghost" data-c="more"${st.busy ? ' disabled' : ''}><i class="fa-solid fa-rotate"></i> New ideas</button>
                 <button type="button" class="uic-primary" data-c="upload"><i class="fa-solid fa-upload"></i> Set picture</button>
+            </div>`;
+    }
+
+    function viewArt() {
+        const a = st.art;
+        const who = a.mode === 'draft' ? st.draft?.NAME : h.ctx().characters?.find(x => x?.avatar === st.avatar)?.name;
+        if (a.busy) return `<div class="uic-busy"><i class="fa-solid fa-palette"></i><h2>${esc(a.busy)}</h2><p class="uic-dim">Searching Danbooru for human-made art; AI art is left out.</p></div>`;
+        const tags = a.search?.tags;
+        return `
+            <h2>A look for ${esc(who || 'them')}</h2>
+            <p class="uic-dim">Tap the one that feels right. ${tags ? `Searched for <i>${esc([...tags.key, ...tags.more.slice(0, 4)].join(', ').replace(/_/g, ' '))}</i>.` : ''}</p>
+            <div class="uic-art">${(a.items ?? []).map((it, i) => `
+                <button type="button" class="uic-art-pick${a.picked === i ? ' uic-on' : ''}" data-art="${i}">
+                    <img src="${esc(it.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">
+                    <small>${esc(it.artist)}</small>
+                </button>`).join('')}</div>
+            ${a.picked !== null && a.items?.[a.picked] ? `<p class="uic-dim uic-art-credit">Art by ${esc(a.items[a.picked].artist)} · <a href="${esc(a.items[a.picked].link)}" target="_blank" rel="noopener">see on Danbooru</a></p>` : ''}
+            <label class="uic-check"><input type="checkbox" data-f="artExplicit"${a.explicit ? ' checked' : ''}> Include explicit art</label>
+            ${a.error ? `<p class="uic-err">${esc(a.error)}</p>` : ''}
+            <div class="uic-actions">
+                <button type="button" class="uic-ghost" data-c="art-back"><i class="fa-solid fa-arrow-left"></i> Back</button>
+                <button type="button" class="uic-ghost" data-c="art-more"><i class="fa-solid fa-rotate"></i> 6 more</button>
+            </div>
+            <button type="button" class="uic-primary" data-c="art-use"${a.picked === null ? ' disabled' : ''}><i class="fa-solid fa-wand-magic-sparkles"></i> Use this look</button>`;
+    }
+
+    function viewArtReview() {
+        const a = st.art;
+        if (a.busy) return `<div class="uic-busy"><i class="fa-solid fa-feather-pointed"></i><h2>${esc(a.busy)}</h2><p class="uic-dim">This takes a little while with a thinking model.</p></div>`;
+        return `
+            <div class="uic-ref">
+                <img src="${a.dataUrl}" alt="">
+                <div>
+                    <p class="uic-dim">Their description, rewritten to match this art. Edit it if you like, then save.</p>
+                    <label class="uic-check"><input type="checkbox" data-f="artPortrait"${a.asPortrait ? ' checked' : ''}> Also make it their portrait</label>
+                </div>
+            </div>
+            <div class="uic-field"><div class="uic-label"><span>Description</span></div>
+                <textarea class="uic-in" data-f="artDesc" rows="12">${esc(a.newDesc ?? '')}</textarea></div>
+            ${a.error ? `<p class="uic-err">${esc(a.error)}</p>` : ''}
+            <div class="uic-actions">
+                <button type="button" class="uic-ghost" data-c="art-reback"><i class="fa-solid fa-arrow-left"></i> Pick another</button>
+                <button type="button" class="uic-primary" data-c="art-save"><i class="fa-solid fa-floppy-disk"></i> Save to card</button>
             </div>`;
     }
 
@@ -232,7 +281,7 @@ export function createCreator(h) {
 
     // The picture goes to the vision model set up in SillyTavern's Image
     // Captioning extension (DeepSeek V4 Pro itself can't read images).
-    async function describePicture() {
+    async function describePicture(dataUrl = st.ref) {
         let caption;
         try {
             ({ getMultimodalCaption: caption } = await import('../../shared.js'));
@@ -243,7 +292,7 @@ export function createCreator(h) {
             'Cover: how they present (feminine, masculine, androgynous; don\'t guess pronouns), species or race traits (ears, tail, horns, wings…), build and height impression, face, eyes, hair (colour, length, style), skin, clothing and accessories, any notable marks, expression and mood, and the art style. ' +
             'Plain and specific, 120-200 words, no story.';
         try {
-            const text = String(await caption(st.ref, prompt) ?? '').trim();
+            const text = String(await caption(dataUrl, prompt) ?? '').trim();
             if (text.length < 20) throw new Error('The picture description came back empty.');
             return text;
         } catch (err) {
@@ -329,7 +378,7 @@ export function createCreator(h) {
                     scenario: d.SCENARIO ?? '',
                     first_mes: d['FIRST MESSAGE'] ?? '',
                     mes_example: '',
-                    creator_notes: `Generated with UI Overhaul from the idea: ${st.idea.trim()}`,
+                    creator_notes: `Generated with UI Overhaul from the idea: ${st.idea.trim()}${st.artCredit ? `\nPortrait: art by ${st.artCredit.artist} (${st.artCredit.link})` : ''}`,
                     tags,
                     fav: 'false',
                     talkativeness: 0.5,
@@ -492,6 +541,120 @@ export function createCreator(h) {
         });
     }
 
+    // ---------- art picks ----------
+
+    function artLooks() {
+        if (st.art.mode === 'draft') return { name: st.draft?.NAME ?? '', looks: `${st.draft?.DESCRIPTION ?? ''}\n${st.idea}` };
+        const ch = h.ctx().characters?.find(x => x?.avatar === st.avatar);
+        return { name: ch?.name ?? '', looks: ch?.description || ch?.data?.description || '' };
+    }
+
+    async function artOpen(mode) {
+        if (mode === 'card') {
+            const c = h.ctx();
+            const index = (c.characters ?? []).findIndex(x => x?.avatar === st.avatar);
+            try { if (index >= 0 && c.unshallowCharacter) await c.unshallowCharacter(index); } catch { /* use what's loaded */ }
+        }
+        st.art = { mode, back: st.view, search: createLookSearch(h.ctx), items: [], picked: null, explicit: st.art?.explicit ?? false, busy: '', error: '', newDesc: '', asPortrait: true, dataUrl: null };
+        st.view = 'art';
+        await artMore(true);
+    }
+
+    async function artMore(first = false) {
+        const a = st.art;
+        a.busy = first ? 'Reading their looks…' : 'Finding more…';
+        a.error = '';
+        a.picked = null;
+        render();
+        try {
+            if (first) {
+                const { looks } = artLooks();
+                if (looks.trim().length < 20) throw new Error('They need a description with their looks first.');
+                setTimeout(() => { if (a.busy) { a.busy = 'Searching for art…'; render(); } }, 6000);
+            }
+            a.items = await a.search.next({ ...artLooks(), explicit: a.explicit });
+        } catch (err) {
+            a.error = String(err?.message ?? err);
+        }
+        a.busy = '';
+        render();
+    }
+
+    async function artUse() {
+        const a = st.art;
+        const item = a.items?.[a.picked];
+        if (!item) return;
+        a.error = '';
+        try {
+            a.busy = 'Downloading the art…';
+            render();
+            a.dataUrl = await fetchPicture(item.full);
+            a.busy = 'Looking at the art…';
+            render();
+            const seen = await describePicture(a.dataUrl);
+            a.busy = 'Rewriting their looks…';
+            render();
+            const { name } = artLooks();
+            const who = personaInfo(h.ctx()).name;
+            if (a.mode === 'draft') {
+                st.draft.DESCRIPTION = scrubPersona(await rewriteLooks(h.ctx(), name, st.draft.DESCRIPTION ?? '', seen, CARD_PRONOUNS), who, name);
+                st.ref = a.dataUrl;
+                st.refDesc = seen;
+                st.refAsPortrait = true;
+                st.artCredit = { artist: item.artist, link: item.link };
+                a.busy = '';
+                st.view = 'preview';
+                return render();
+            }
+            const ch = h.ctx().characters?.find(x => x?.avatar === st.avatar);
+            a.newDesc = scrubPersona(await rewriteLooks(h.ctx(), name, ch?.description || ch?.data?.description || '', seen, CARD_PRONOUNS), who, name);
+            a.credit = { artist: item.artist, link: item.link };
+            a.busy = '';
+            st.view = 'artReview';
+        } catch (err) {
+            a.busy = '';
+            a.error = String(err?.message ?? err);
+        }
+        render();
+    }
+
+    async function artSave() {
+        const a = st.art;
+        const c = h.ctx();
+        const ch = c.characters?.find(x => x?.avatar === st.avatar);
+        if (!ch || !a.newDesc?.trim()) return;
+        a.busy = 'Saving…';
+        a.error = '';
+        render();
+        try {
+            const notes = String(ch.data?.creator_notes ?? ch.creatorcomment ?? '').replace(/\n?Portrait: art by .*$/m, '').trim();
+            const creatorNotes = a.asPortrait && a.credit ? `${notes}${notes ? '\n' : ''}Portrait: art by ${a.credit.artist} (${a.credit.link})` : notes;
+            const res = await fetch('/api/characters/merge-attributes', {
+                method: 'POST',
+                headers: c.getRequestHeaders ? c.getRequestHeaders() : { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ avatar: ch.avatar, description: a.newDesc, creatorcomment: creatorNotes, data: { description: a.newDesc, creator_notes: creatorNotes } }),
+            });
+            if (!res.ok) throw new Error(`SillyTavern didn't save the card (${res.status}).`);
+            if (a.asPortrait) {
+                a.busy = 'Setting their portrait…';
+                render();
+                await uploadBlob(ch.avatar, await (await fetch(a.dataUrl)).blob());
+            }
+            if (c.getOneCharacter) await c.getOneCharacter(ch.avatar);
+            else ch.description = a.newDesc;
+            a.busy = '';
+            st.view = 'picture';
+            render();
+            window.toastr?.success(`${ch.name}'s looks now match the art${a.asPortrait ? ', and it\'s their portrait' : ''}.`);
+            h.refresh?.();
+            return;
+        } catch (err) {
+            a.error = String(err?.message ?? err);
+        }
+        a.busy = '';
+        render();
+    }
+
     // ---------- input ----------
 
     function onInput(e) {
@@ -501,6 +664,13 @@ export function createCreator(h) {
             root.querySelector('[data-c="generate"]')?.toggleAttribute('disabled', !st.idea.trim());
         }
         if (t.dataset.f === 'refAsPortrait') st.refAsPortrait = t.checked;
+        if (t.dataset.f === 'artPortrait' && st.art) st.art.asPortrait = t.checked;
+        if (t.dataset.f === 'artDesc' && st.art) st.art.newDesc = t.value;
+        if (t.dataset.f === 'artExplicit' && st.art) {
+            st.art.explicit = t.checked;
+            st.art.search = createLookSearch(h.ctx);
+            artMore(true);
+        }
         if (t.dataset.field && st.draft) st.draft[t.dataset.field] = t.value;
         if (t.dataset.accent && st.draft) {
             const acc = st.draft.accent ?? { id: '', strength: 2 };
@@ -510,7 +680,7 @@ export function createCreator(h) {
     }
 
     function onClick(e) {
-        const t = e.target.closest('[data-c], [data-chip], [data-reroll], [data-search]');
+        const t = e.target.closest('[data-c], [data-chip], [data-reroll], [data-search], [data-art]');
         if (!t) return;
         if (t.dataset.chip) {
             const set = t.dataset.chip === 'tone' ? st.tones : st.places;
@@ -520,6 +690,12 @@ export function createCreator(h) {
             return;
         }
         if (t.dataset.reroll) return reroll(t.dataset.reroll);
+        if (t.dataset.art !== undefined) {
+            if (st.art.busy) return;
+            const i = Number(t.dataset.art);
+            st.art.picked = st.art.picked === i ? null : i;
+            return render();
+        }
         if (t.dataset.search !== undefined) {
             const q = st.queries?.[Number(t.dataset.search)];
             const engine = ENGINES.find(x => x.id === t.dataset.engine);
@@ -542,12 +718,25 @@ export function createCreator(h) {
             case 'ref-remove':
                 st.ref = null;
                 st.refDesc = '';
+                st.artCredit = null;
                 return render();
             case 'restart':
                 st.view = 'idea';
                 st.error = '';
                 return render();
             case 'create': return create();
+            case 'art-draft': return artOpen('draft');
+            case 'art-card': return artOpen('card');
+            case 'art-more': return st.art?.busy ? null : artMore();
+            case 'art-use': return st.art?.busy ? null : artUse();
+            case 'art-save': return st.art?.busy ? null : artSave();
+            case 'art-reback':
+                st.view = 'art';
+                st.art.error = '';
+                return render();
+            case 'art-back':
+                st.view = st.art?.back ?? 'preview';
+                return render();
             case 'picture': return picture(st.avatar);
             case 'more': return picture(st.avatar, true);
             case 'upload': return upload(st.avatar);
@@ -571,6 +760,8 @@ export function createCreator(h) {
             st.ref = null;
             st.refDesc = '';
             st.refAsPortrait = true;
+            st.artCredit = null;
+            st.art = null;
             show();
             render();
             setTimeout(() => root.querySelector('.uic-idea')?.focus(), 50);

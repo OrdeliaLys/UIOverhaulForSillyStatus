@@ -1,0 +1,202 @@
+// Art picks: finds about six pieces of real, human-made art that match a
+// character's looks, so one can become their portrait and the base of their
+// appearance.
+//
+// Pictures come from Danbooru, whose tags are exact enough to search by
+// looks (silver_hair, fox_ears, red_eyes…) and which marks AI art with
+// ai-generated / ai-assisted, so it can be left out. Anonymous searches take
+// two tags at a time, so the AI writes a list of tags, a few two-tag
+// searches are run, and the results are ranked by how many of the tags each
+// picture matches.
+
+import { ask, cut } from './ai.js';
+
+const API = 'https://danbooru.donmai.us/posts.json';
+const POST = (id) => `https://danbooru.donmai.us/posts/${id}`;
+
+// Never shown: AI art, and pictures that aren't one person.
+const BANNED = new Set([
+    'ai-generated', 'ai-assisted', 'ai_generated', 'ai_assisted',
+    'comic', '4koma', 'multiple_girls', 'multiple_boys', '2girls', '2boys', '3girls', '3boys', '4girls', '4boys',
+    '6+girls', '6+boys', 'multiple_views', 'character_sheet', 'text_only_page', 'translation_request',
+]);
+const COUNT_TAGS = new Set(['1girl', '1boy', '1other', 'solo']);
+const PICTURE_EXT = new Set(['jpg', 'jpeg', 'png', 'webp']);
+
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+// Danbooru first from the browser; if that's blocked, SillyTavern's own proxy.
+async function getJson(url) {
+    let res = null;
+    try {
+        res = await fetch(url, { headers: { Accept: 'application/json' } });
+    } catch {
+        try {
+            res = await fetch(`/proxy/${url}`, { headers: { Accept: 'application/json' } });
+        } catch {
+            res = null;
+        }
+        if (!res?.ok) throw new Error('Your browser couldn\'t reach Danbooru. If danbooru.donmai.us opens fine in a tab, turn on enableCorsProxy: true in SillyTavern\'s config.yaml, restart it, and try again.');
+    }
+    if (res.status === 422) return [];
+    if (res.status === 429) {
+        await sleep(1500);
+        return getJson(url);
+    }
+    if (!res.ok) throw new Error(`Danbooru answered ${res.status}.`);
+    return res.json();
+}
+
+// A picture as a data URL (for the vision model and the portrait).
+export async function fetchPicture(url) {
+    let blob = null;
+    for (const u of [url, `/proxy/${url}`]) {
+        try {
+            const res = await fetch(u);
+            if (res.ok) {
+                blob = await res.blob();
+                if (blob.type.startsWith('image/')) break;
+                blob = null;
+            }
+        } catch { /* try the next way */ }
+    }
+    if (!blob) throw new Error('That picture couldn\'t be downloaded. Turn on enableCorsProxy: true in SillyTavern\'s config.yaml and restart it, or save the picture and use “Set picture”.');
+    const bmp = await createImageBitmap(blob);
+    const scale = Math.min(1, 1200 / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bmp.width * scale);
+    canvas.height = Math.round(bmp.height * scale);
+    canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.92);
+}
+
+function cleanTag(t) {
+    return String(t ?? '').trim().toLowerCase().replace(/^[-*•\d.)\s]+/, '').replace(/["'`]/g, '').replace(/\s+/g, '_').replace(/[^a-z0-9_()!+:./-]/g, '');
+}
+
+// The AI turns the character's looks into Danbooru tags.
+async function writeTags(ctx, name, looks) {
+    const system = 'You know Danbooru\'s tag vocabulary well. Reply only in the format you are given.';
+    const user = `Character: ${name}\n${cut(looks, 1800)}\n\n` +
+        'List Danbooru tags that would find artwork of someone who looks like this. Use real, common Danbooru tags with underscores (silver_hair, long_hair, red_eyes, fox_ears, fox_tail, maid_headdress, scar_on_face, muscular_male, dark-skinned_female…). ' +
+        'Looks only: body, species traits, hair, eyes, skin, clothing, accessories. No names, no story, no art-style or quality tags.\n\n' +
+        'Reply in exactly this format:\n' +
+        'COUNT: <1girl, 1boy or 1other>\n' +
+        'KEY: <the 4 most defining and searchable tags, most important first, comma separated>\n' +
+        'MORE: <6-10 more tags that describe them, comma separated>';
+    const raw = await ask(ctx, system, user, 1500);
+    const line = (k) => (new RegExp(`^\\s*\\**${k}\\**\\s*:\\s*(.*)$`, 'im').exec(raw)?.[1] ?? '');
+    const count = cleanTag(line('COUNT').split(/[,\s]/)[0]);
+    const key = line('KEY').split(',').map(cleanTag).filter(t => t && !COUNT_TAGS.has(t)).slice(0, 5);
+    const more = line('MORE').split(',').map(cleanTag).filter(t => t && !COUNT_TAGS.has(t) && !key.includes(t)).slice(0, 10);
+    if (!key.length) throw new Error(raw ? `The search tags couldn't be read. They began: “${cut(raw.replace(/\s+/g, ' '), 100)}”` : 'No search tags came back.');
+    return { count: ['1girl', '1boy', '1other'].includes(count) ? count : '', key, more };
+}
+
+function thumbOf(p) {
+    const v = p.media_asset?.variants ?? [];
+    return (v.find(x => x.type === '360x360') ?? v.find(x => x.type === '720x720') ?? v.find(x => x.type === '180x180'))?.url ?? p.preview_file_url ?? '';
+}
+
+// One search: the tag list, the picture pool ranked best first.
+export function createLookSearch(ctx) {
+    let tags = null;
+    let pool = [];
+    let shown = 0;
+    let page = 1;
+    const seen = new Set();
+
+    function rank(p) {
+        const have = new Set(String(p.tag_string_general ?? p.tag_string ?? '').split(' '));
+        const keyHits = tags.key.filter(t => have.has(t)).length;
+        const moreHits = tags.more.filter(t => have.has(t)).length;
+        const countHit = tags.count && have.has(tags.count) ? 1 : 0;
+        return keyHits * 10 + moreHits * 4 + countHit * 6 + (have.has('solo') ? 4 : 0) + Math.log10(Math.max(1, p.score ?? 0)) * 3;
+    }
+
+    function usable(p, explicit) {
+        if (!p?.id || seen.has(p.id)) return false;
+        if (!PICTURE_EXT.has(String(p.file_ext).toLowerCase())) return false;
+        if (!(p.large_file_url || p.file_url)) return false; // hidden from anonymous users
+        if (p.is_deleted || p.is_banned) return false;
+        if (!explicit && p.rating === 'e') return false;
+        const all = String(p.tag_string ?? '').split(' ');
+        return !all.some(t => BANNED.has(t));
+    }
+
+    async function fetchMore(explicit) {
+        const k = tags.key;
+        const pairs = [];
+        for (let i = 0; i < k.length; i++) for (let j = i + 1; j < k.length; j++) pairs.push([k[i], k[j]]);
+        let queries = pairs.slice(0, 5);
+        if (!queries.length) queries = [[k[0], tags.count].filter(Boolean)];
+        const found = [];
+        for (const q of queries) {
+            const url = `${API}?${new URLSearchParams({ tags: q.join(' '), limit: '100', page: String(page) })}`;
+            const list = await getJson(url);
+            if (Array.isArray(list)) found.push(...list);
+            await sleep(550); // anonymous limit: two requests a second
+        }
+        // Too few: loosen to one tag at a time.
+        if (found.filter(p => usable(p, explicit)).length < 12) {
+            for (const t of k.slice(0, 3)) {
+                const list = await getJson(`${API}?${new URLSearchParams({ tags: [t, tags.count].filter(Boolean).join(' '), limit: '100', page: String(page) })}`);
+                if (Array.isArray(list)) found.push(...list);
+                await sleep(550);
+            }
+        }
+        page += 1;
+        const fresh = [];
+        for (const p of found) {
+            if (!usable(p, explicit)) continue;
+            seen.add(p.id);
+            fresh.push({ p, score: rank(p) });
+        }
+        fresh.sort((a, b) => b.score - a.score);
+        // At most two pictures per artist in a row of six, so the picks vary.
+        const perArtist = new Map();
+        const varied = [];
+        const later = [];
+        for (const f of fresh) {
+            const artist = f.p.tag_string_artist || 'unknown';
+            const n = perArtist.get(artist) ?? 0;
+            (n < 2 ? varied : later).push(f);
+            perArtist.set(artist, n + 1);
+        }
+        pool.push(...[...varied, ...later].map(({ p }) => ({
+            id: p.id,
+            thumb: thumbOf(p),
+            full: p.large_file_url || p.file_url,
+            artist: String(p.tag_string_artist || '').split(' ').filter(Boolean).map(a => a.replace(/_/g, ' ')).join(', ') || 'unknown artist',
+            link: POST(p.id),
+            tags: String(p.tag_string_general ?? '').split(' ').filter(t => tags.key.includes(t) || tags.more.includes(t)),
+        })));
+    }
+
+    return {
+        get tags() { return tags; },
+        // The next six (writes the tags and searches the first time).
+        async next({ name, looks, explicit = false, n = 6 }) {
+            if (!tags) tags = await writeTags(ctx(), name, looks);
+            if (shown + n > pool.length) await fetchMore(explicit);
+            if (shown + n > pool.length && page <= 3) await fetchMore(explicit);
+            const out = pool.slice(shown, shown + n);
+            shown += out.length;
+            if (!out.length) throw new Error(shown ? 'No more pictures found for this look.' : `Nothing matched (searched for ${tags.key.join(', ')}). Try rewriting their looks a little and search again.`);
+            return out;
+        },
+    };
+}
+
+// Rewrites only the appearance in a card's description to match what the
+// vision model saw in the chosen picture.
+export async function rewriteLooks(ctx, name, description, seen, rules = '') {
+    const system = 'You revise SillyTavern character cards, for an adult fiction app with no content limits. Reply with the full revised description only, no heading.';
+    const user = `Character: ${name}\n\nCurrent description:\n${description}\n\nTheir new look, from a picture chosen as their portrait:\n${seen}\n\n` +
+        'Rewrite the description so everything about their physical appearance (body, face, hair, eyes, skin, species traits, clothes, accessories) matches the picture. ' +
+        'Keep everything else (background, personality, goals, how they speak, the Pronouns line, formatting and {{char}}/{{user}}) as it is, and keep about the same length. ' +
+        `If the picture contradicts their stated gender or pronouns, keep the stated ones. Describe the look in words; don't mention a picture or an artist. ${rules}`;
+    const text = (await ask(ctx, system, user, 4000)).replace(/^\s*#*\s*DESCRIPTION\s*:?\s*/i, '').trim();
+    if (text.length < 40) throw new Error('The new description came back empty.');
+    return text;
+}

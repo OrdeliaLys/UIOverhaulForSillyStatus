@@ -217,7 +217,8 @@ export function createStage(h) {
             <button type="button" data-q="continue"><i class="fa-solid fa-forward"></i> Continue</button>
             <button type="button" data-q="impersonate"><i class="fa-solid fa-user-pen"></i> Write mine</button>
             <button type="button" data-q="ooc"><i class="fa-solid fa-masks-theater"></i> OOC</button>
-            <button type="button" data-q="text"><i class="fa-solid fa-mobile-screen"></i> Text</button>`;
+            <button type="button" data-q="text"><i class="fa-solid fa-mobile-screen"></i> Text</button>
+            <button type="button" data-q="newface" title="The next reply brings in a new character who could get a card"><i class="fa-solid fa-user-plus"></i> New face</button>`;
 
         document.body.append(home, bar, backstage, sheetHead, menu);
         els = { home, bar, backstage, sheetHead, menu, quick };
@@ -1543,6 +1544,10 @@ export function createStage(h) {
                     <button type="button" class="uix-nudge-x" data-nudge="no" data-name="${esc(cand.name)}" title="Not this one"><i class="fa-solid fa-xmark"></i></button>
                 </span>`;
         }
+        if (!html && live && newFace.state !== 'off') {
+            html = `<i class="fa-solid fa-user-plus"></i><span class="uix-nudge-text">${newFace.state === 'using' ? 'Bringing in someone new…' : 'The next reply brings in someone new.'}</span>
+                ${newFace.state === 'armed' ? '<span class="uix-nudge-acts"><button type="button" class="uix-nudge-x" data-nudge="newface-off" title="Cancel"><i class="fa-solid fa-xmark"></i></button></span>' : ''}`;
+        }
         if (!html) {
             if (!el.hidden) el.hidden = true;
             el.uixHtml = '';
@@ -1567,6 +1572,7 @@ export function createStage(h) {
             case 'clear':
                 nudge.err = null;
                 return renderNudge();
+            case 'newface-off': return setNewFace(false);
             case 'card': return nudgeRun(name, false);
             case 'group': return nudgeRun(name, true);
             case 'retry': return nudgeRun(name, b.dataset.join === '1');
@@ -1847,7 +1853,34 @@ export function createStage(h) {
             case 'swipe': return document.querySelector('#chat .last_mes .swipe_right')?.click();
             case 'ooc': return insert('(OOC: )', 1);
             case 'text': return insert(`**@${h.ctx().name1 ?? 'me'}:** `);
+            case 'newface': return setNewFace(newFace.state === 'off');
         }
+    }
+
+    // ---------- New face: the next reply introduces someone ----------
+    // A one-reply note near the end of the prompt asks the AI to bring in a
+    // new character worth keeping, with the teal intro card, so the "might
+    // be important" bar comes up for them right after.
+
+    const NEWFACE_KEY = 'uio_newface';
+    const newFace = { state: 'off' }; // off | armed | using
+    const NEWFACE_TEXT = '[Story direction for this reply only: bring a NEW character into the scene now. Not anyone already in the story: someone with a name, ' +
+        'a distinct look, a distinct voice and a reason to matter beyond this moment (a rival, ally, love interest, troublemaker, schemer, mentor… whatever fits the scene best). ' +
+        'Bring them in naturally through action and dialogue, give them real lines, and leave a hook so they could become a regular. ' +
+        'Right where they first appear, add their intro card on its own line, in exactly this HTML: ' +
+        '<div style="border-left:3px solid #4fb3a5;padding:4px 10px;margin:6px 0;font-size:0.9em"><b>Their Name</b><br>Looks: …<br>Personality: …<br>Wants: …<br>Accent: … (or none)</div> ' +
+        'Write their dialogue the way other side characters are written, with their name in bold before their lines.]';
+
+    function newFacePrompt(on) {
+        try { h.ctx().setExtensionPrompt?.(NEWFACE_KEY, on ? NEWFACE_TEXT : '', 1, 0, false, 0); } catch { /* older SillyTavern */ }
+    }
+
+    function setNewFace(on) {
+        newFace.state = on ? 'armed' : 'off';
+        newFacePrompt(on);
+        els?.quick.querySelector('[data-q="newface"]')?.classList.toggle('uix-on', on);
+        if (on) window.toastr?.info('The next reply brings in someone new. Send a message, Continue or tap someone to speak.', 'New face', { timeOut: 3500 });
+        renderNudge();
     }
 
     // ---------- the phone's back button ----------
@@ -1950,6 +1983,8 @@ export function createStage(h) {
             els.quick.remove();
             document.getElementById('uix-speakers')?.remove();
             document.getElementById('uix-castnudge')?.remove();
+            newFace.state = 'off';
+            newFacePrompt(false);
             document.body.classList.remove('uix-has-speakers');
         },
         // Something changed in SillyTavern (chat, cards, likes, effects).
@@ -1979,6 +2014,30 @@ export function createStage(h) {
             if (!state.on) return;
             build();
             openDrawer(drawerId);
+        },
+        // SillyTavern started or finished writing. The New face note is used
+        // by the next real reply (not "Write mine", quiet or dry runs).
+        generationStarted(type, dryRun) {
+            if (newFace.state !== 'armed' || dryRun || type === 'quiet') return;
+            if (type === 'impersonate') {
+                newFacePrompt(false);
+                newFace.impersonating = true;
+                return;
+            }
+            newFace.state = 'using';
+            renderNudge();
+        },
+        generationEnded() {
+            if (newFace.impersonating) {
+                newFace.impersonating = false;
+                if (newFace.state === 'armed') newFacePrompt(true);
+                return;
+            }
+            if (newFace.state !== 'using') return;
+            setNewFace(false);
+        },
+        chatChanged() {
+            if (newFace.state !== 'off') setNewFace(false);
         },
         chatOpened() {
             if (!state.on || !els || !hasChat()) return;

@@ -2327,3 +2327,9 @@ body.uix #uix-castnudge:not([hidden]) {
 #uix-castnudge button:active {
     transform: scale(0.96);
 }
+
+#uix-quick button[data-q="newface"].uix-on {
+    background: var(--uix-accent) !important;
+    border-color: transparent !important;
+    color: #fff !important;
+}
