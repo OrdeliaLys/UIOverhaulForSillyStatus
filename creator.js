@@ -12,7 +12,7 @@
 
 import { ask, cut, personaInfo, scrubPersona, BLUNT, CARD_PRONOUNS, ANY_USER } from './ai.js';
 import { ACCENTS, STRENGTH_NAMES } from './accents.js';
-import { createLookSearch, fetchPicture, rewriteLooks, showable, knownSrc } from './looks.js';
+import { createLookSearch, fetchPicture, rewriteLooks, showable, knownSrc, naiImage, naiPrompt, NAI_MODELS, NAI_SIZE } from './looks.js';
 
 const TONES = ['Sweet', 'Teasing', 'Bratty', 'Dark', 'Chaotic', 'Wholesome', 'Dominant', 'Submissive', 'Yandere', 'Slow burn'];
 const SETTINGS = ['Modern', 'Fantasy', 'Sci-fi', 'Historical', 'School', 'Supernatural', 'Post-apocalyptic', 'Office'];
@@ -144,7 +144,7 @@ export function createCreator(h) {
         return `
             <p class="uic-dim">Edit anything, or reroll one part. Nothing is saved until you create the card.</p>
             ${st.ref ? `<details class="uic-seen"><summary><img src="${st.ref}" alt=""> What the AI saw in your picture</summary><p>${esc(st.refDesc)}</p></details>` : ''}
-            <button type="button" class="uic-ghost" data-c="art-draft"${st.busy ? ' disabled' : ''}><i class="fa-solid fa-palette"></i> Find art for their look <small>(6 picks, no AI art)</small></button>
+            <button type="button" class="uic-ghost" data-c="art-draft"${st.busy ? ' disabled' : ''}><i class="fa-solid fa-palette"></i> Find a look <small>(real art or NovelAI)</small></button>
             ${FIELDS.map(([k, label, rows]) => `
                 <div class="uic-field">
                     <div class="uic-label"><span>${label}</span>
@@ -195,8 +195,8 @@ export function createCreator(h) {
                 <div class="uic-portrait uic-small">${portrait(st.avatar)}</div>
                 <div><h2>${esc(ch?.name ?? '')}</h2><p class="uic-dim">Search ideas written from the card. Tap one to search; save an image you like, then set it here.</p></div>
             </div>
-            <button type="button" class="uic-primary" data-c="art-card"${st.busy ? ' disabled' : ''}><i class="fa-solid fa-palette"></i> 6 art picks for their look</button>
-            <p class="uic-dim">Real artists' work only (AI art left out). Pick one and their looks are rewritten to match it.</p>
+            <button type="button" class="uic-primary" data-c="art-card"${st.busy ? ' disabled' : ''}><i class="fa-solid fa-palette"></i> Find a look</button>
+            <p class="uic-dim">Six pictures from real artists or your NovelAI account. Pick one and their looks are rewritten to match it.</p>
             ${st.busy ? viewBusy() : q?.length ? q.map((query, i) => `
                 <div class="uic-query">
                     <b>${esc(query)}</b>
@@ -211,28 +211,51 @@ export function createCreator(h) {
 
     function viewArt() {
         const a = st.art;
+        const s = h.settings();
+        const nai = a.source === 'nai';
         const who = a.mode === 'draft' ? st.draft?.NAME : h.ctx().characters?.find(x => x?.avatar === st.avatar)?.name;
-        if (a.busy) return `<div class="uic-busy"><i class="fa-solid fa-palette"></i><h2>${esc(a.busy)}</h2><p class="uic-dim">Searching Danbooru for human-made art; AI art is left out.</p></div>`;
+        const tabs = `<div class="uic-tabs">
+                <button type="button" class="${nai ? '' : 'uic-on'}" data-c="art-src" data-v="danbooru"><i class="fa-solid fa-paintbrush"></i> Real art</button>
+                <button type="button" class="${nai ? 'uic-on' : ''}" data-c="art-src" data-v="nai"><i class="fa-solid fa-wand-magic-sparkles"></i> NovelAI</button>
+            </div>`;
+        if (a.busy) return `${tabs}<div class="uic-busy"><i class="fa-solid fa-palette"></i><h2>${esc(a.busy)}</h2><p class="uic-dim">${nai ? 'The AI is writing tags from their looks.' : 'Searching Danbooru for human-made art; AI art is left out.'}</p></div>`;
         const tags = a.search?.tags;
+        const gen = a.gen;
+        const slots = nai && gen ? Math.max(0, gen.total - (a.items?.length ?? 0)) : 0;
         return `
+            ${tabs}
             <h2>A look for ${esc(who || 'them')}</h2>
-            <p class="uic-dim">Tap the one that feels right. ${tags ? `Searched for <i>${esc([...tags.key, ...tags.more.slice(0, 4)].join(', ').replace(/_/g, ' '))}</i>.` : ''}</p>
+            ${nai ? `
+                <div class="uic-field">
+                    <div class="uic-label"><span>Art style / artists</span></div>
+                    <input class="uic-in" data-f="naiStyle" value="${esc(s.naiStyle ?? '')}" placeholder="e.g. artist:ningen mame, watercolor, flat color" autocomplete="off">
+                </div>
+                <p class="uic-dim">${tags ? `Tags from the card: <i>${esc([tags.count, ...tags.key, ...tags.more].filter(Boolean).join(', ').replace(/_/g, ' '))}</i>. ` : 'The AI writes the tags from the card. '}Upper body, ${NAI_SIZE.width}×${NAI_SIZE.height}, 28 steps, one at a time: free on Opus.</p>`
+                : `<p class="uic-dim">Tap the one that feels right. ${tags ? `Searched for <i>${esc([...tags.key, ...tags.more.slice(0, 4)].join(', ').replace(/_/g, ' '))}</i>.` : ''}</p>`}
             <div class="uic-art">${(a.items ?? []).map((it, i) => `
                 <button type="button" class="uic-art-pick${a.picked === i ? ' uic-on' : ''}" data-art="${i}">
                     ${knownSrc(it.thumbs) ? `<img src="${esc(knownSrc(it.thumbs))}" alt="">`
                         : knownSrc(it.thumbs) === '' ? '<span class="uic-art-miss"><i class="fa-solid fa-image"></i> Preview blocked</span>'
                         : '<span class="uic-art-miss"><i class="fa-solid fa-spinner fa-spin"></i></span>'}
-                    <small>${esc(it.artist)}</small>
-                </button>`).join('')}</div>
-            ${a.picked !== null && a.items?.[a.picked] ? `<p class="uic-dim uic-art-credit">Art by ${esc(a.items[a.picked].artist)} · <a href="${esc(a.items[a.picked].link)}" target="_blank" rel="noopener">see on Danbooru</a></p>` : ''}
-            ${(a.items ?? []).some(it => knownSrc(it.thumbs) === '') ? '<p class="uic-dim uic-art-note">Danbooru blocked some previews. Turning on enableCorsProxy: true in SillyTavern\'s config.yaml (then restarting it) lets them through; the artist link still works.</p>' : ''}
-            <label class="uic-check"><input type="checkbox" data-f="artExplicit"${a.explicit ? ' checked' : ''}> Include explicit art</label>
+                    ${nai ? '' : `<small>${esc(it.artist)}</small>`}
+                </button>`).join('')}${Array.from({ length: slots }, (_, i) => `
+                <div class="uic-art-pick uic-art-wait"><span class="uic-art-miss">${i === 0 ? '<i class="fa-solid fa-spinner fa-spin"></i>' : '<i class="fa-regular fa-clock"></i>'}</span></div>`).join('')}</div>
+            ${!nai && a.picked !== null && a.items?.[a.picked]?.link ? `<p class="uic-dim uic-art-credit">Art by ${esc(a.items[a.picked].artist)} · <a href="${esc(a.items[a.picked].link)}" target="_blank" rel="noopener">see on Danbooru</a></p>` : ''}
+            ${!nai && (a.items ?? []).some(it => knownSrc(it.thumbs) === '') ? '<p class="uic-dim uic-art-note">Danbooru blocked some previews. Turning on enableCorsProxy: true in SillyTavern\'s config.yaml (then restarting it) lets them through; the artist link still works.</p>' : ''}
             ${a.error ? `<p class="uic-err">${esc(a.error)}</p>` : ''}
+            <details class="uic-more-opts">
+                <summary>Options</summary>
+                <label class="uic-check"><input type="checkbox" data-f="artExplicit"${a.explicit ? ' checked' : ''}> Allow explicit pictures</label>
+                ${nai ? `<label class="uic-row-label">Model <select class="uic-in" data-f="naiModel">${NAI_MODELS.map(([id, label]) => `<option value="${id}"${(s.naiModel ?? NAI_MODELS[0][0]) === id ? ' selected' : ''}>${label}</option>`).join('')}</select></label>` : ''}
+            </details>
             <div class="uic-actions">
                 <button type="button" class="uic-ghost" data-c="art-back"><i class="fa-solid fa-arrow-left"></i> Back</button>
-                <button type="button" class="uic-ghost" data-c="art-more"><i class="fa-solid fa-rotate"></i> 6 more</button>
+                ${nai
+                    ? (gen ? '<button type="button" class="uic-ghost" data-c="nai-stop"><i class="fa-solid fa-stop"></i> Stop</button>'
+                        : `<button type="button" class="uic-ghost" data-c="nai-go"><i class="fa-solid fa-wand-magic-sparkles"></i> ${a.items?.length ? '6 more' : 'Generate 6'}</button>`)
+                    : '<button type="button" class="uic-ghost" data-c="art-more"><i class="fa-solid fa-rotate"></i> 6 more</button>'}
             </div>
-            <button type="button" class="uic-primary" data-c="art-use"${a.picked === null ? ' disabled' : ''}><i class="fa-solid fa-wand-magic-sparkles"></i> Use this look</button>`;
+            <button type="button" class="uic-primary" data-c="art-use"${a.picked === null || gen ? ' disabled' : ''}><i class="fa-solid fa-wand-magic-sparkles"></i> Use this look</button>`;
     }
 
     function viewArtReview() {
@@ -413,7 +436,7 @@ export function createCreator(h) {
                     scenario: d.SCENARIO ?? '',
                     first_mes: d['FIRST MESSAGE'] ?? '',
                     mes_example: '',
-                    creator_notes: `Generated with UI Overhaul from the idea: ${st.idea.trim()}${st.artCredit ? `\nPortrait: art by ${st.artCredit.artist} (${st.artCredit.link})` : ''}`,
+                    creator_notes: `Generated with UI Overhaul from the idea: ${st.idea.trim()}${st.artCredit ? (st.artCredit.link ? `\nPortrait: art by ${st.artCredit.artist} (${st.artCredit.link})` : '\nPortrait: generated with NovelAI') : ''}`,
                     tags,
                     fav: 'false',
                     talkativeness: 0.5,
@@ -590,9 +613,71 @@ export function createCreator(h) {
             const index = (c.characters ?? []).findIndex(x => x?.avatar === st.avatar);
             try { if (index >= 0 && c.unshallowCharacter) await c.unshallowCharacter(index); } catch { /* use what's loaded */ }
         }
-        st.art = { mode, back: st.view, search: createLookSearch(h.ctx), items: [], picked: null, explicit: st.art?.explicit ?? false, busy: '', error: '', newDesc: '', asPortrait: true, dataUrl: null };
+        const source = h.settings().artSource === 'nai' ? 'nai' : 'danbooru';
+        st.art = { mode, back: st.view, source, search: createLookSearch(h.ctx), items: [], picked: null, explicit: st.art?.explicit ?? false, busy: '', error: '', newDesc: '', asPortrait: true, dataUrl: null, gen: null, danbooru: null, nai: null };
         st.view = 'art';
+        if (source === 'nai') return render();
         await artMore(true);
+    }
+
+    // Real art and NovelAI keep their own pictures; switching tabs keeps both.
+    function artSource(source) {
+        const a = st.art;
+        if (!a || a.source === source || a.busy) return;
+        a[a.source] = a.items;
+        a.source = source;
+        a.items = a[source] ?? [];
+        a.picked = null;
+        a.error = '';
+        h.settings().artSource = source;
+        h.save();
+        render();
+        if (source === 'danbooru' && !a.items.length) artMore(true);
+    }
+
+    // Six NovelAI pictures, one at a time (that's what keeps them free),
+    // each shown as soon as it's done.
+    async function naiGo() {
+        const a = st.art;
+        if (a.gen || a.busy) return;
+        a.error = '';
+        a.picked = null;
+        const { looks } = artLooks();
+        if (looks.trim().length < 20) {
+            a.error = 'They need a description with their looks first.';
+            return render();
+        }
+        try {
+            if (!a.search.tags) {
+                a.busy = 'Reading their looks…';
+                render();
+                await a.search.ensureTags(artLooks());
+                a.busy = '';
+            }
+        } catch (err) {
+            a.busy = '';
+            a.error = String(err?.message ?? err);
+            return render();
+        }
+        const items = a.items ?? [];
+        a.items = items;
+        const gen = { total: items.length + 6, stop: false };
+        a.gen = gen;
+        render();
+        const s = h.settings();
+        const prompt = naiPrompt(a.search.tags, s.naiStyle);
+        while (items.length < gen.total && !gen.stop && st.art === a && a.source === 'nai') {
+            try {
+                const src = await naiImage(h.ctx(), { prompt, explicit: a.explicit, model: s.naiModel ?? NAI_MODELS[0][0] });
+                items.push({ id: `nai-${Date.now()}-${items.length}`, thumbs: [src], full: src, artist: 'NovelAI', link: null, prompt });
+            } catch (err) {
+                a.error = String(err?.message ?? err);
+                break;
+            }
+            if (st.view === 'art' && st.art === a && a.source === 'nai') render();
+        }
+        a.gen = null;
+        if (st.art === a) render();
     }
 
     async function artMore(first = false) {
@@ -663,7 +748,7 @@ export function createCreator(h) {
         render();
         try {
             const notes = String(ch.data?.creator_notes ?? ch.creatorcomment ?? '').replace(/\n?Portrait: art by .*$/m, '').trim();
-            const creatorNotes = a.asPortrait && a.credit ? `${notes}${notes ? '\n' : ''}Portrait: art by ${a.credit.artist} (${a.credit.link})` : notes;
+            const creatorNotes = a.asPortrait && a.credit ? `${notes}${notes ? '\n' : ''}${a.credit.link ? `Portrait: art by ${a.credit.artist} (${a.credit.link})` : 'Portrait: generated with NovelAI'}` : notes;
             const res = await fetch('/api/characters/merge-attributes', {
                 method: 'POST',
                 headers: c.getRequestHeaders ? c.getRequestHeaders() : { 'Content-Type': 'application/json' },
@@ -701,10 +786,20 @@ export function createCreator(h) {
         if (t.dataset.f === 'refAsPortrait') st.refAsPortrait = t.checked;
         if (t.dataset.f === 'artPortrait' && st.art) st.art.asPortrait = t.checked;
         if (t.dataset.f === 'artDesc' && st.art) st.art.newDesc = t.value;
+        if (t.dataset.f === 'naiStyle') {
+            h.settings().naiStyle = t.value;
+            h.save();
+        }
+        if (t.dataset.f === 'naiModel') {
+            h.settings().naiModel = t.value;
+            h.save();
+        }
         if (t.dataset.f === 'artExplicit' && st.art) {
             st.art.explicit = t.checked;
-            st.art.search = createLookSearch(h.ctx);
-            artMore(true);
+            if (st.art.source === 'danbooru') {
+                st.art.search = createLookSearch(h.ctx);
+                artMore(true);
+            }
         }
         if (t.dataset.field && st.draft) st.draft[t.dataset.field] = t.value;
         if (t.dataset.accent && st.draft) {
@@ -760,6 +855,11 @@ export function createCreator(h) {
                 st.error = '';
                 return render();
             case 'create': return create();
+            case 'art-src': return artSource(t.dataset.v);
+            case 'nai-go': return naiGo();
+            case 'nai-stop':
+                if (st.art?.gen) st.art.gen.stop = true;
+                return;
             case 'art-draft': return artOpen('draft');
             case 'art-card': return artOpen('card');
             case 'art-more': return st.art?.busy ? null : artMore();
@@ -770,6 +870,7 @@ export function createCreator(h) {
                 st.art.error = '';
                 return render();
             case 'art-back':
+                if (st.art?.gen) st.art.gen.stop = true;
                 st.view = st.art?.back ?? 'preview';
                 return render();
             case 'picture': return picture(st.avatar);

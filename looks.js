@@ -75,7 +75,7 @@ function cleanTag(t) {
 }
 
 // The AI turns the character's looks into Danbooru tags.
-async function writeTags(ctx, name, looks) {
+export async function writeTags(ctx, name, looks) {
     const system = 'You know Danbooru\'s tag vocabulary well. Reply only in the format you are given.';
     const user = `Character: ${name}\n${cut(looks, 1800)}\n\n` +
         'List Danbooru tags that would find artwork of someone who looks like this. Use real, common Danbooru tags with underscores (silver_hair, long_hair, red_eyes, fox_ears, fox_tail, maid_headdress, scar_on_face, muscular_male, dark-skinned_female…). ' +
@@ -227,6 +227,10 @@ export function createLookSearch(ctx) {
 
     return {
         get tags() { return tags; },
+        async ensureTags({ name, looks }) {
+            if (!tags) tags = await writeTags(ctx(), name, looks);
+            return tags;
+        },
         // The next six (writes the tags and searches the first time).
         async next({ name, looks, explicit = false, n = 6 }) {
             if (!tags) tags = await writeTags(ctx(), name, looks);
@@ -251,4 +255,81 @@ export async function rewriteLooks(ctx, name, description, seen, rules = '') {
     const text = (await ask(ctx, system, user, 4000)).replace(/^\s*#*\s*DESCRIPTION\s*:?\s*/i, '').trim();
     if (text.length < 40) throw new Error('The new description came back empty.');
     return text;
+}
+
+// ---------- NovelAI ----------
+// Pictures from your NovelAI account, through SillyTavern (it keeps the key:
+// API Connections → NovelAI). Always one picture per request, 28 steps and
+// NovelAI's normal portrait size, which Opus generates for 0 Anlas.
+
+export const NAI_MODELS = [
+    ['nai-diffusion-4-5-full', 'V4.5 Full'],
+    ['nai-diffusion-4-5-curated', 'V4.5 Curated'],
+    ['nai-diffusion-4-full', 'V4 Full'],
+];
+export const NAI_SIZE = { width: 832, height: 1216 };
+const NAI_NEGATIVE = 'lowres, artistic error, scan artifacts, worst quality, bad quality, jpeg artifacts, multiple views, very displeasing, adversarial noise, unfinished, displeasing, chromatic aberration, logo, dated, signature, text, watermark, multiple girls, multiple boys';
+
+// The AI's tags plus your style, in NovelAI's order: who, looks, framing,
+// style, quality.
+export function naiPrompt(tags, style) {
+    const t = (x) => String(x).replace(/_/g, ' ').trim();
+    return [
+        tags.count, 'solo',
+        ...tags.key.map(t), ...tags.more.map(t),
+        'upper body', 'looking at viewer',
+        String(style ?? '').trim(),
+        'very aesthetic', 'masterpiece', 'no text',
+    ].filter(Boolean).join(', ');
+}
+
+function naiError(status, text) {
+    const said = cut(String(text ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '), 140);
+    // SillyTavern answers 400 when no NovelAI key is saved, and 500 for any
+    // error from NovelAI itself (the details are in its server window).
+    if (status === 400 || status === 401 || status === 403 || /unauthori|api key|no key|secret/i.test(said)) {
+        return 'NovelAI isn\'t connected. In SillyTavern open API Connections, choose NovelAI and paste your API key, then try again.';
+    }
+    if (status === 402 || /anlas|insufficient|subscription/i.test(said)) return `NovelAI wouldn't make it for free (${said || status}). Free pictures need an Opus subscription.`;
+    if (status === 429 || /concurrent|too many|locked/i.test(said)) return 'NovelAI is already making a picture for your account (free pictures go one at a time). Wait a moment and try again.';
+    if (status === 500) return 'NovelAI turned the picture down. Usually that means another picture is still being made on your account (free ones go one at a time), the subscription isn\'t Opus, or the model isn\'t available to you. The exact reason is in the SillyTavern server window.';
+    return `NovelAI didn't make the picture (${status}${said ? `: ${said}` : ''}).`;
+}
+
+export async function naiImage(ctx, { prompt, explicit = false, model = NAI_MODELS[0][0] }) {
+    const res = await fetch('/api/novelai/generate-image', {
+        method: 'POST',
+        headers: ctx.getRequestHeaders ? ctx.getRequestHeaders() : { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+            prompt,
+            negative_prompt: explicit ? NAI_NEGATIVE : `nsfw, ${NAI_NEGATIVE}`,
+            model,
+            sampler: 'k_euler_ancestral',
+            scheduler: 'karras',
+            steps: 28,
+            scale: 5,
+            width: NAI_SIZE.width,
+            height: NAI_SIZE.height,
+            seed: Math.floor(Math.random() * 4294967295),
+            sm: false,
+            sm_dyn: false,
+            decrisper: false,
+            variety_boost: false,
+        }),
+    });
+    const text = (await res.text().catch(() => '')).trim();
+    if (!res.ok) throw new Error(naiError(res.status, text));
+    if (text.startsWith('data:image')) return text;
+    let b64 = text;
+    if (text.startsWith('{')) {
+        try {
+            const j = JSON.parse(text);
+            b64 = String(j.image ?? j.data ?? j.images?.[0] ?? '');
+            if (b64.startsWith('data:image')) return b64;
+        } catch { b64 = ''; }
+    }
+    b64 = b64.replace(/\s+/g, '');
+    if (b64.length < 1000 || !/^[A-Za-z0-9+/]+=*$/.test(b64.slice(0, 400))) throw new Error(naiError(res.status, text || 'no picture came back'));
+    const kind = b64.startsWith('/9j/') ? 'jpeg' : b64.startsWith('UklG') ? 'webp' : 'png';
+    return `data:image/${kind};base64,${b64}`;
 }

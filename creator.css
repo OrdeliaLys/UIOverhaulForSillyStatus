@@ -491,3 +491,60 @@
 .uic-art-miss i {
     font-size: 1.6em;
 }
+
+.uic-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    margin-bottom: 12px;
+    border: 1px solid var(--c-line);
+    border-radius: 999px;
+    background: var(--c-card);
+}
+
+.uic-tabs button {
+    flex: 1;
+    margin: 0;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--c-dim);
+    font: inherit;
+    font-size: 0.9em;
+    cursor: pointer;
+}
+
+.uic-tabs button.uic-on {
+    background: var(--c-accent);
+    color: #fff;
+    font-weight: 600;
+}
+
+.uic-art-wait {
+    cursor: default;
+    border-style: dashed;
+    border-color: var(--c-line);
+}
+
+.uic-more-opts {
+    margin: 8px 0;
+    font-size: 0.9em;
+}
+
+.uic-more-opts summary {
+    color: var(--c-dim);
+    cursor: pointer;
+    margin-bottom: 6px;
+}
+
+.uic-row-label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px;
+}
+
+.uic-row-label select {
+    flex: 1;
+}
