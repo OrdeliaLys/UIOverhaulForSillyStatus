@@ -12,7 +12,7 @@
 
 import { ask, cut, personaInfo, scrubPersona, BLUNT, CARD_PRONOUNS, ANY_USER } from './ai.js';
 import { ACCENTS, STRENGTH_NAMES } from './accents.js';
-import { createLookSearch, fetchPicture, rewriteLooks } from './looks.js';
+import { createLookSearch, fetchPicture, rewriteLooks, showable, knownSrc } from './looks.js';
 
 const TONES = ['Sweet', 'Teasing', 'Bratty', 'Dark', 'Chaotic', 'Wholesome', 'Dominant', 'Submissive', 'Yandere', 'Slow burn'];
 const SETTINGS = ['Modern', 'Fantasy', 'Sci-fi', 'Historical', 'School', 'Supernatural', 'Post-apocalyptic', 'Office'];
@@ -74,6 +74,38 @@ export function createCreator(h) {
                 <span></span>
             </header>
             <div class="uic-body">${views[st.view]()}</div>`;
+        if (st.view === 'art') loadThumbs();
+    }
+
+    function blockedNote() {
+        const grid = root.querySelector('.uic-art');
+        if (!grid || root.querySelector('.uic-art-note')) return;
+        const p = document.createElement('p');
+        p.className = 'uic-dim uic-art-note';
+        p.textContent = 'Danbooru blocked some previews. Turning on enableCorsProxy: true in SillyTavern\'s config.yaml (then restarting it) lets them through; the artist link still works.';
+        grid.after(p);
+    }
+
+    // Fills in the art thumbnails as they arrive, without redrawing the page.
+    function loadThumbs() {
+        const items = st.art?.items ?? [];
+        items.forEach((it, i) => {
+            if (knownSrc(it.thumbs) !== undefined) return;
+            showable(it.thumbs).then((src) => {
+                if (st.view !== 'art' || st.art?.items !== items) return;
+                const slot = root.querySelector(`[data-art="${i}"] .uic-art-miss`);
+                if (!slot) return;
+                if (src) {
+                    const im = document.createElement('img');
+                    im.alt = '';
+                    im.src = src;
+                    slot.replaceWith(im);
+                } else {
+                    slot.innerHTML = '<i class="fa-solid fa-image"></i> Preview blocked';
+                    blockedNote();
+                }
+            });
+        });
     }
 
     // ---------- views ----------
@@ -187,10 +219,13 @@ export function createCreator(h) {
             <p class="uic-dim">Tap the one that feels right. ${tags ? `Searched for <i>${esc([...tags.key, ...tags.more.slice(0, 4)].join(', ').replace(/_/g, ' '))}</i>.` : ''}</p>
             <div class="uic-art">${(a.items ?? []).map((it, i) => `
                 <button type="button" class="uic-art-pick${a.picked === i ? ' uic-on' : ''}" data-art="${i}">
-                    <img src="${esc(it.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">
+                    ${knownSrc(it.thumbs) ? `<img src="${esc(knownSrc(it.thumbs))}" alt="">`
+                        : knownSrc(it.thumbs) === '' ? '<span class="uic-art-miss"><i class="fa-solid fa-image"></i> Preview blocked</span>'
+                        : '<span class="uic-art-miss"><i class="fa-solid fa-spinner fa-spin"></i></span>'}
                     <small>${esc(it.artist)}</small>
                 </button>`).join('')}</div>
             ${a.picked !== null && a.items?.[a.picked] ? `<p class="uic-dim uic-art-credit">Art by ${esc(a.items[a.picked].artist)} · <a href="${esc(a.items[a.picked].link)}" target="_blank" rel="noopener">see on Danbooru</a></p>` : ''}
+            ${(a.items ?? []).some(it => knownSrc(it.thumbs) === '') ? '<p class="uic-dim uic-art-note">Danbooru blocked some previews. Turning on enableCorsProxy: true in SillyTavern\'s config.yaml (then restarting it) lets them through; the artist link still works.</p>' : ''}
             <label class="uic-check"><input type="checkbox" data-f="artExplicit"${a.explicit ? ' checked' : ''}> Include explicit art</label>
             ${a.error ? `<p class="uic-err">${esc(a.error)}</p>` : ''}
             <div class="uic-actions">

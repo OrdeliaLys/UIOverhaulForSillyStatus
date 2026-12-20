@@ -93,9 +93,61 @@ async function writeTags(ctx, name, looks) {
     return { count: ['1girl', '1boy', '1other'].includes(count) ? count : '', key, more };
 }
 
-function thumbOf(p) {
+// Every size Danbooru offers for a picture, smallest good one first.
+function thumbsOf(p) {
     const v = p.media_asset?.variants ?? [];
-    return (v.find(x => x.type === '360x360') ?? v.find(x => x.type === '720x720') ?? v.find(x => x.type === '180x180'))?.url ?? p.preview_file_url ?? '';
+    const by = (t) => v.find(x => x.type === t)?.url;
+    return [...new Set([by('360x360'), by('720x720'), p.preview_file_url, by('180x180'), p.large_file_url].filter(Boolean))];
+}
+
+// Danbooru's image server often refuses pictures shown on other sites, so a
+// plain <img> comes up broken. Each thumbnail is tried as an image first,
+// then downloaded through SillyTavern's proxy (or directly) and shown from
+// memory. Results are remembered.
+const shown = new Map(); // first url -> src that works (or '' if none did)
+
+function probe(src) {
+    return new Promise((resolve) => {
+        const im = new Image();
+        const timer = setTimeout(() => resolve(false), 8000);
+        im.onload = () => { clearTimeout(timer); resolve(im.naturalWidth > 0); };
+        im.onerror = () => { clearTimeout(timer); resolve(false); };
+        im.src = src;
+    });
+}
+
+async function asBlobUrl(url) {
+    for (const u of [`/proxy/${url}`, url]) {
+        try {
+            const res = await fetch(u);
+            if (!res.ok) continue;
+            const blob = await res.blob();
+            if (blob.type.startsWith('image/') && blob.size > 0) return URL.createObjectURL(blob);
+        } catch { /* try the next way */ }
+    }
+    return '';
+}
+
+export async function showable(urls) {
+    const key = urls[0];
+    if (!key) return '';
+    if (shown.has(key)) return shown.get(key);
+    let src = '';
+    for (const u of urls.slice(0, 2)) {
+        if (await probe(u)) { src = u; break; }
+    }
+    if (!src) {
+        for (const u of urls.slice(0, 3)) {
+            src = await asBlobUrl(u);
+            if (src) break;
+        }
+    }
+    shown.set(key, src);
+    return src;
+}
+
+export function knownSrc(urls) {
+    return shown.get(urls?.[0]);
 }
 
 // One search: the tag list, the picture pool ranked best first.
@@ -165,7 +217,7 @@ export function createLookSearch(ctx) {
         }
         pool.push(...[...varied, ...later].map(({ p }) => ({
             id: p.id,
-            thumb: thumbOf(p),
+            thumbs: thumbsOf(p),
             full: p.large_file_url || p.file_url,
             artist: String(p.tag_string_artist || '').split(' ').filter(Boolean).map(a => a.replace(/_/g, ' ')).join(', ') || 'unknown artist',
             link: POST(p.id),
