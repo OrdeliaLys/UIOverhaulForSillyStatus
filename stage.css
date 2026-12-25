@@ -970,7 +970,8 @@ body.uix #opt-meter {
     color: var(--uix-text);
     opacity: 0;
     visibility: hidden;
-    transform: translateY(24px);
+    /* waits slightly smaller, not lower: lower made the whole page scroll a bit */
+    transform: scale(0.97);
     transition: opacity 0.22s, transform 0.22s, visibility 0s linear 0.22s;
 }
 
@@ -1088,6 +1089,7 @@ body.uix #opt-meter {
     justify-content: flex-end;
     visibility: hidden;
     pointer-events: none;
+    overflow: hidden; /* the closed panel waits below the screen */
 }
 
 #uix-menu.uix-open {
