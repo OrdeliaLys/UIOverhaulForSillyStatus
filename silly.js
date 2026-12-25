@@ -72,7 +72,8 @@ export function createSilly(h) {
     // h: { ctx, settings, save, escapeHtml, likeCount, mostLabel, tagNamesOf, likeInsights, accents, run(action), homeChanged() }
     const esc = h.escapeHtml;
     let root = null;
-    const st = { busy: false, status: '', error: '', token: 0, notesOpen: false, carry: [], recent: null, recentAt: 0, quipSkip: 0 };
+    const st = { busy: false, status: '', error: '', token: 0, notesOpen: false, carry: [], recent: null, recentAt: 0, quipSkip: 0,
+        swiping: false, retry: null, menu: null, edit: null, undo: null, undoTimer: null };
 
     const s = () => h.settings();
     const mem = () => {
@@ -528,16 +529,50 @@ Names must be written exactly as in the library.`;
         renderLog();
     }
 
-    async function answer() {
+    // Swipes: her message keeps every version in x.swipes, and the one on
+    // show (x.sw) is also spread over the message itself.
+    const PARTS = ['t', 'mood', 'acts', 'noted', 'forgot', 'looked', 'at'];
+    const version = (x) => Object.fromEntries(PARTS.filter(k => x[k] !== undefined).map(k => [k, x[k]]));
+    const versions = (x) => {
+        if (!Array.isArray(x.swipes) || !x.swipes.length) {
+            x.swipes = [version(x)];
+            x.sw = 0;
+        }
+        return x.swipes;
+    };
+    function showVersion(x, i) {
+        for (const k of PARTS) delete x[k];
+        Object.assign(x, x.swipes[i]);
+        x.sw = i;
+    }
+
+    // Only the newest message can be swiped, and only if it's hers.
+    const swipeable = () => {
+        const last = mem().log.at(-1);
+        return last?.r === 'her' ? last : null;
+    };
+    const asked = (before = mem().log.length) => mem().log.slice(0, before).findLast(x => x.r === 'me');
+
+    // swipe: write another version of her newest message instead of a new one.
+    // fresh: your message was just changed, so her old answer doesn't count.
+    async function answer({ swipe = false, fresh = false } = {}) {
         const m = mem();
-        const lastMe = [...m.log].reverse().find(x => x.r === 'me');
-        if (!lastMe || st.busy) return;
+        const target = swipe ? swipeable() : null;
+        const lastMe = asked(target ? m.log.length - 1 : m.log.length);
+        if (!lastMe || st.busy || (swipe && !target)) return;
+        dropUndo();
+        st.menu = null;
+        st.edit = null;
+        st.swiping = !!target;
+        st.retry = { swipe, fresh };
         const token = ++st.token;
         const gone = () => token !== st.token;
         st.busy = true;
         st.error = '';
         setStatus('Thinking');
-        const looked = []; // what she really read, shown under her answer
+        // What she really read, shown under her answer. Another version still
+        // has what the first one looked up.
+        const looked = target && !fresh && st.carry.length ? [...(target.looked ?? [])] : [];
         const fetchFor = async (spec) => {
             const { ok, text } = await look(spec);
             if (ok && !looked.includes(lookLabel(spec))) looked.push(lookLabel(spec));
@@ -557,7 +592,9 @@ Names must be written exactly as in the library.`;
             const messages = [
                 { role: 'system', content: `${system()}\n\n${shelf()}` },
                 ...past,
-                { role: 'user', content: `${live}\n\n[What they just said]\n${lastMe.t}` },
+                { role: 'user', content: `${live}\n\n[What they just said]\n${lastMe.t}${target && !fresh
+                    ? `\n\n[They swiped past what you said and want another answer. Say something different, not a rewording of:]\n${versions(target).slice(-3).map(v => `"${cut(v.t, 500)}"`).join('\n')}`
+                    : ''}` },
             ];
             const found = [];
             let reply = null;
@@ -585,14 +622,18 @@ Names must be written exactly as in the library.`;
             if (drop.size) m.notes = m.notes.filter((_, i) => !drop.has(i + 1));
             for (const n of reply.notes) if (!m.notes.some(x => low(x.t) === low(n))) m.notes.push({ t: n, at: Date.now() });
             if (m.notes.length > KEEP_NOTES) m.notes.splice(0, m.notes.length - KEEP_NOTES);
-            m.log.push({
-                r: 'her', t: reply.text, at: Date.now(),
+            const said = {
+                t: reply.text, at: Date.now(),
                 mood: MOODS.includes(reply.mood) ? reply.mood : 'idle',
                 acts: reply.acts.map(toAction).filter(Boolean).slice(0, 3),
                 ...(looked.length ? { looked } : {}),
                 ...(reply.notes.length ? { noted: reply.notes } : {}),
                 ...(drop.size ? { forgot: drop.size } : {}),
-            });
+            };
+            if (target) {
+                versions(target).push(said);
+                showVersion(target, target.swipes.length - 1);
+            } else m.log.push({ r: 'her', ...said });
             if (m.log.length > KEEP_LOG) m.log.splice(0, m.log.length - KEEP_LOG);
         } catch (err) {
             if (gone()) return;
@@ -600,6 +641,7 @@ Names must be written exactly as in the library.`;
             st.error = String(err?.message ?? err);
         }
         st.busy = false;
+        st.swiping = false;
         st.status = '';
         h.save();
         renderLog();
@@ -619,6 +661,7 @@ Names must be written exactly as in the library.`;
         if (!st.busy) return;
         st.token += 1;
         st.busy = false;
+        st.swiping = false;
         st.status = '';
         // Ends the request too, unless a story reply is being written.
         const c = h.ctx();
@@ -626,6 +669,142 @@ Names must be written exactly as in the library.`;
         if (type && !c.isGenerating?.()) c.eventSource.emit(type);
         renderLog();
         renderTop();
+    }
+
+    // ---------- swiping, editing, deleting ----------
+
+    // -1: the version before. 1: the one after, or a new one past the last.
+    function swipe(dir) {
+        const x = swipeable();
+        if (!x || st.busy || st.edit) return;
+        const to = (x.sw ?? 0) + dir;
+        if (to < 0) return;
+        if (to >= versions(x).length) return answer({ swipe: true });
+        showVersion(x, to);
+        st.error = '';
+        st.menu = null;
+        h.save();
+        renderLog({ keep: true, slide: dir });
+        h.homeChanged?.();
+    }
+
+    function startEdit(i) {
+        const x = mem().log[i];
+        if (!x || st.busy) return;
+        st.menu = null;
+        st.edit = { i, t: x.t };
+        renderLog({ keep: true });
+        const box = root.querySelector('.usi-edit textarea');
+        fitEdit(box);
+        box.focus();
+        box.setSelectionRange(box.value.length, box.value.length);
+        box.closest('.usi-edit').scrollIntoView({ block: 'nearest' });
+    }
+
+    function cancelEdit() {
+        st.edit = null;
+        renderLog({ keep: true });
+    }
+
+    function saveEdit(again = false) {
+        const { i, t } = st.edit ?? {};
+        const x = mem().log[i];
+        const text = String(t ?? '').trim();
+        if (!x || !text) return;
+        const changed = text !== x.t;
+        x.t = cut(text, 8000);
+        if (x.swipes) x.swipes[x.sw ?? 0] = version(x);
+        st.edit = null;
+        h.save();
+        if (again) return answer({ swipe: !!swipeable(), fresh: changed });
+        renderLog({ keep: true });
+    }
+
+    // Deleting can be undone for a few seconds, so it doesn't ask first.
+    function remove(what) {
+        const m = mem();
+        const i = st.menu;
+        const x = m.log[i];
+        if (!x || st.busy) return;
+        const before = structuredClone(m.log);
+        let label = 'Message deleted';
+        if (what === 'version' && x.swipes?.length > 1) {
+            const at = x.sw ?? 0;
+            x.swipes.splice(at, 1);
+            showVersion(x, Math.min(at, x.swipes.length - 1));
+            label = 'Version deleted';
+        } else if (what === 'after') {
+            label = `${m.log.length - i} messages deleted`;
+            m.log.splice(i);
+        } else m.log.splice(i, 1);
+        st.menu = null;
+        st.error = '';
+        st.carry = []; // deleted means she doesn't get to keep it in her head
+        dropUndo();
+        st.undo = { before, label };
+        st.undoTimer = setTimeout(() => { dropUndo(); renderUndo(); }, 7000);
+        h.save();
+        renderLog({ keep: true });
+    }
+
+    function dropUndo() {
+        clearTimeout(st.undoTimer);
+        st.undo = null;
+    }
+
+    function undo() {
+        if (!st.undo || st.busy) return;
+        mem().log = st.undo.before;
+        dropUndo();
+        st.menu = null;
+        st.edit = null;
+        h.save();
+        renderLog({ keep: true });
+    }
+
+    function renderUndo() {
+        const bar = root?.querySelector('.usi-undo');
+        if (!bar) return;
+        bar.hidden = !st.undo || st.notesOpen;
+        bar.querySelector('span').textContent = st.undo?.label ?? '';
+    }
+
+    function fitEdit(box) {
+        box.style.height = 'auto';
+        box.style.height = `${Math.min(box.scrollHeight + 2, Math.round(window.innerHeight * 0.45))}px`;
+    }
+
+    // Swiping with a finger on her newest message, like in a story chat.
+    function bindTouch(log) {
+        let from = null;
+        const rest = () => {
+            if (from?.el) from.el.style.transform = '';
+            from = null;
+        };
+        log.addEventListener('touchstart', (e) => {
+            rest();
+            const el = e.target.closest('.usi-last .usi-say');
+            if (!el || st.busy || st.edit || e.touches.length !== 1) return;
+            from = { el, x: e.touches[0].clientX, y: e.touches[0].clientY, on: false, dx: 0 };
+        }, { passive: true });
+        log.addEventListener('touchmove', (e) => {
+            if (!from) return;
+            const dx = e.touches[0].clientX - from.x;
+            const dy = e.touches[0].clientY - from.y;
+            if (!from.on) {
+                if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) return rest();
+                if (Math.abs(dx) < 12) return;
+                from.on = true;
+            }
+            from.dx = dx;
+            from.el.style.transform = `translateX(${Math.max(-70, Math.min(70, dx * 0.5))}px)`;
+        }, { passive: true });
+        log.addEventListener('touchend', () => {
+            const dx = from?.on ? from.dx : 0;
+            rest();
+            if (Math.abs(dx) > 60) swipe(dx < 0 ? 1 : -1);
+        });
+        log.addEventListener('touchcancel', rest);
     }
 
     // ---------- on Home ----------
@@ -709,6 +888,7 @@ Names must be written exactly as in the library.`;
                 <button type="button" class="usi-icon" data-s="notes" title="What she remembers"><i class="fa-solid fa-clipboard-list"></i></button>
             </header>
             <div class="usi-log" role="log" aria-live="polite"></div>
+            <div class="usi-undo" role="status" hidden><span></span><button type="button" data-s="undo">Undo</button></div>
             <form class="usi-form">
                 <textarea class="usi-in" rows="1" placeholder="Talk to Silly" enterkeyhint="send" autocomplete="off"></textarea>
                 <button type="submit" class="usi-send" title="Send"><i class="fa-solid fa-arrow-up"></i></button>
@@ -727,10 +907,22 @@ Names must be written exactly as in the library.`;
             submit();
         });
         box.addEventListener('input', () => fit(box));
+        const log = root.querySelector('.usi-log');
+        log.addEventListener('input', (e) => {
+            if (!st.edit || !e.target.matches('.usi-edit textarea')) return;
+            st.edit.t = e.target.value;
+            fitEdit(e.target);
+        });
+        bindTouch(log);
         // Typing here is hers: SillyTavern's own shortcuts stay out of it.
         root.addEventListener('keydown', (e) => {
             e.stopPropagation();
-            if (e.key === 'Escape') return st.notesOpen ? toggleNotes(false) : close();
+            if (e.key === 'Escape') return back();
+            if (e.target.matches('.usi-edit textarea')) {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) saveEdit();
+                return;
+            }
+            if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !box.value && !st.notesOpen) return swipe(e.key === 'ArrowLeft' ? -1 : 1);
             if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.target !== box) return;
             if (h.ctx().shouldSendOnEnter?.() === false) return;
             e.preventDefault();
@@ -773,9 +965,44 @@ Names must be written exactly as in the library.`;
         ];
     }
 
+    function editor(i) {
+        const log = mem().log;
+        const again = log[i].r === 'me' && log[i] === asked();
+        return `<div class="usi-edit">
+            <textarea aria-label="Edit message">${esc(st.edit.t)}</textarea>
+            <div class="usi-acts">
+                <button type="button" data-s="save"><i class="fa-solid fa-check"></i> Save</button>
+                ${again ? '<button type="button" data-s="save-ask"><i class="fa-solid fa-rotate"></i> Save and ask again</button>' : ''}
+                <button type="button" class="usi-plain" data-s="cancel-edit">Cancel</button>
+            </div>
+        </div>`;
+    }
+
+    // Under a message: version arrows (her newest one only) and its menu.
+    function foot(x, i) {
+        const n = x.swipes?.length ?? 1;
+        const at = x.sw ?? 0;
+        const off = st.busy ? ' disabled' : '';
+        const arrows = x === swipeable() ? `<span class="usi-swipes">
+                <button type="button" data-s="prev" title="Previous version"${at ? off : ' disabled'}><i class="fa-solid fa-chevron-left"></i></button>
+                <small>${at + 1}/${n}</small>
+                <button type="button" data-s="next" title="${at + 1 < n ? 'Next version' : 'New version'}"${at + 1 < n || asked() ? off : ' disabled'}><i class="fa-solid fa-chevron-right"></i></button>
+            </span>` : '';
+        const open = st.menu === i;
+        return `<div class="usi-foot">${arrows}<button type="button" class="usi-dots" data-smenu="${i}" title="Edit or delete" aria-expanded="${open}"${off}><i class="fa-solid fa-ellipsis"></i></button></div>
+            ${open ? `<div class="usi-menu">
+                <button type="button" data-s="edit"><i class="fa-solid fa-pen"></i> Edit</button>
+                ${n > 1 ? `<button type="button" data-s="del-version"><i class="fa-solid fa-eraser"></i> Delete this version</button>` : ''}
+                <button type="button" data-s="del"><i class="fa-solid fa-trash-can"></i> Delete${n > 1 ? ' all versions' : ''}</button>
+                ${i < mem().log.length - 1 ? '<button type="button" data-s="del-after"><i class="fa-solid fa-scissors"></i> Delete from here down</button>' : ''}
+            </div>` : ''}`;
+    }
+
     function bubble(x, i, last) {
-        if (x.r === 'me') return `<div class="usi-me"><div class="usi-bub">${esc(x.t).replace(/\n/g, '<br>')}</div></div>`;
-        return `<div class="usi-her">
+        const editing = st.edit?.i === i;
+        if (x.r === 'me') return `<div class="usi-me"><div class="usi-mine">${editing ? editor(i) : `<div class="usi-bub">${esc(x.t).replace(/\n/g, '<br>')}</div>${foot(x, i)}`}</div></div>`;
+        if (editing) return `<div class="usi-her"><span class="usi-face">${sillyFace(x.mood, { close: true })}</span><div class="usi-say">${editor(i)}</div></div>`;
+        return `<div class="usi-her${x === swipeable() ? ' usi-last' : ''}">
             <span class="usi-face">${sillyFace(x.mood, { close: true })}</span>
             <div class="usi-say">
                 <div class="usi-bub">${format(x.t)}</div>
@@ -783,6 +1010,7 @@ Names must be written exactly as in the library.`;
                 ${x.noted?.length ? `<small class="usi-meta"><i class="fa-solid fa-clipboard-check"></i> Noted: ${esc(x.noted.join(' · '))}</small>` : ''}
                 ${x.forgot ? '<small class="usi-meta"><i class="fa-solid fa-eraser"></i> Forgot that</small>' : ''}
                 ${last && x.looked?.length ? `<small class="usi-meta"><i class="fa-solid fa-eye"></i> Read ${esc(x.looked.join(', '))}</small>` : ''}
+                ${foot(x, i)}
             </div>
         </div>`;
     }
@@ -797,10 +1025,15 @@ Names must be written exactly as in the library.`;
         root.querySelector('.usi-send').title = st.busy ? 'Stop' : 'Send';
     }
 
-    function renderLog() {
+    // keep: stay where you were reading instead of jumping to the end.
+    // slide: which way the newest message comes in after a swipe.
+    function renderLog({ keep = false, slide = 0 } = {}) {
         if (!root) return;
         renderTop();
+        renderUndo();
         const box = root.querySelector('.usi-log');
+        const was = box.scrollTop;
+        const atEnd = box.scrollHeight - box.clientHeight - was < 30;
         root.classList.toggle('usi-notes-on', st.notesOpen);
         if (st.notesOpen) {
             box.innerHTML = notesHtml();
@@ -818,10 +1051,13 @@ Names must be written exactly as in the library.`;
             return;
         }
         const lastHer = log.map(x => x.r).lastIndexOf('her');
-        box.innerHTML = log.map((x, i) => bubble(x, i, i === lastHer)).join('') +
+        const shown = st.swiping ? log.slice(0, -1) : log;
+        box.innerHTML = shown.map((x, i) => bubble(x, i, i === lastHer)).join('') +
+            (!st.busy && !st.error && !st.edit && log.at(-1).r === 'me' ? '<div class="usi-acts usi-ask-again"><button type="button" data-s="answer"><i class="fa-solid fa-reply"></i> Get an answer</button></div>' : '') +
             (st.busy ? `<div class="usi-her usi-wait"><span class="usi-face">${sillyFace('think', { close: true })}</span><div class="usi-say"><div class="usi-bub"><span>${esc(st.status || 'Thinking')}</span><i></i><i></i><i></i></div></div></div>` : '') +
             (st.error ? `<div class="usi-her"><span class="usi-face">${sillyFace('shock', { close: true })}</span><div class="usi-say"><div class="usi-bub usi-err"><p>Something broke, and for once it wasn't me.</p><small>${esc(st.error)}</small></div><div class="usi-acts"><button type="button" data-s="retry"><i class="fa-solid fa-rotate"></i> Try again</button></div></div></div>` : '');
-        box.scrollTop = box.scrollHeight;
+        if (slide) box.querySelector('.usi-last .usi-say')?.classList.add(slide > 0 ? 'usi-from-right' : 'usi-from-left');
+        box.scrollTop = keep && !(atEnd && !st.edit) ? was : box.scrollHeight;
     }
 
     function notesHtml() {
@@ -842,9 +1078,15 @@ Names must be written exactly as in the library.`;
     }
 
     function onClick(event) {
-        const t = event.target.closest('[data-s], [data-sask], [data-sact], [data-snote]');
+        const t = event.target.closest('[data-s], [data-sask], [data-sact], [data-snote], [data-smenu]');
         if (!t) return;
         if (t.dataset.sask !== undefined) return send(t.dataset.sask);
+        if (t.dataset.smenu !== undefined) {
+            const i = Number(t.dataset.smenu);
+            st.menu = st.menu === i ? null : i;
+            renderLog({ keep: true });
+            return root.querySelector('.usi-menu')?.scrollIntoView({ block: 'nearest' });
+        }
         if (t.dataset.snote !== undefined) {
             mem().notes.splice(Number(t.dataset.snote), 1);
             h.save();
@@ -860,11 +1102,25 @@ Names must be written exactly as in the library.`;
         switch (t.dataset.s) {
             case 'close': return st.notesOpen ? toggleNotes(false) : close();
             case 'notes': return toggleNotes();
-            case 'retry': return answer();
+            case 'retry': return answer(st.retry?.swipe && swipeable() ? st.retry : {});
+            case 'answer': return answer();
+            case 'prev': return swipe(-1);
+            case 'next': return swipe(1);
+            case 'edit': return startEdit(st.menu);
+            case 'save': return saveEdit();
+            case 'save-ask': return saveEdit(true);
+            case 'cancel-edit': return cancelEdit();
+            case 'del': return remove('one');
+            case 'del-version': return remove('version');
+            case 'del-after': return remove('after');
+            case 'undo': return undo();
             case 'clear':
                 if (!window.confirm('Clear your chat with Silly? She keeps her notes.')) return;
                 stop();
+                dropUndo();
                 mem().log = [];
+                st.menu = null;
+                st.edit = null;
                 st.carry = [];
                 st.error = '';
                 h.save();
@@ -872,9 +1128,17 @@ Names must be written exactly as in the library.`;
         }
     }
 
+    // One step back: her notes, a message being edited, then the chat.
+    function back() {
+        if (st.notesOpen) return toggleNotes(false);
+        if (st.edit) return cancelEdit();
+        close();
+    }
+
     function open() {
         ensure().classList.add('usi-open');
         st.notesOpen = false;
+        st.menu = null;
         renderLog();
         if (!mem().met) {
             mem().met = true;
@@ -893,8 +1157,7 @@ Names must be written exactly as in the library.`;
     return {
         open,
         close,
-        // One step back: her notes, then the chat.
-        back: () => (st.notesOpen ? toggleNotes(false) : close()),
+        back,
         isOpen: () => !!root?.classList.contains('usi-open'),
         homeHtml,
         poke() {
