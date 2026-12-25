@@ -157,6 +157,7 @@ export function createStage(h) {
             </header>
             <div class="uix-home-body">
                 <h1 class="uix-greet"></h1>
+                <section class="uix-silly"></section>
                 <section class="uix-hero"></section>
                 <section class="uix-daily"></section>
                 <section class="uix-wrapbox"></section>
@@ -260,6 +261,7 @@ export function createStage(h) {
         const part = hour < 5 ? 'Up late' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
         $('.uix-greet', els.home).textContent = `${part}, ${c.name1 ?? ''}`.replace(/, $/, '');
         renderPersonaChip();
+        renderSilly();
 
         const all = entities();
         // Continue: the open chat first, otherwise the most recent one.
@@ -345,6 +347,18 @@ export function createStage(h) {
             `<button type="button" class="uix-chip uix-tagchip${state.tag === t ? ' uix-on' : ''}" data-tag="${esc(t)}">#${esc(t)}</button>`).join('');
         $('.uix-tags', els.home).hidden = !tags.length;
         renderGrid(all);
+    }
+
+    // Silly Tavern, the robot girl: her line of the hour, and the way in.
+    function renderSilly() {
+        const el = $('.uix-silly', els.home);
+        el.innerHTML = h.silly?.homeHtml() ?? '';
+        el.hidden = !el.innerHTML;
+    }
+
+    function openSilly() {
+        h.silly?.open();
+        guardBack();
     }
 
     function renderGrid(all = entities()) {
@@ -1739,6 +1753,8 @@ export function createStage(h) {
             const ch = h.ctx().characters?.[profileFor];
             if (ch) return picMenu(ch.avatar);
         }
+        const silly = event.target.closest('[data-silly]');
+        if (silly) return silly.dataset.silly === 'poke' ? h.silly?.poke() : openSilly();
         const t = event.target.closest('[data-act], [data-open], [data-like], [data-sort], [data-tag], [data-drawer], [data-persona], [data-profile], [data-hook], [data-untag], [data-rewrite], [data-mkcard], [data-joincast], [data-jump], [data-accentfor]');
         if (!t) return;
         if (t.dataset.like) {
@@ -2004,7 +2020,7 @@ export function createStage(h) {
     const sheetDrawer = () => (document.body.classList.contains('uix-sheet') ? els?.sheetHead.dataset.drawer : null);
 
     function layersOpen() {
-        return state.on && (menuOpen() || !!sheetDrawer() || backstageOpen() || state.view === 'chat');
+        return state.on && (h.silly?.isOpen() || menuOpen() || !!sheetDrawer() || backstageOpen() || state.view === 'chat');
     }
 
     function guardBack() {
@@ -2029,7 +2045,8 @@ export function createStage(h) {
         if (!sentinel) return;
         sentinel = false;
         lastBack = now;
-        if (menuOpen()) closeMenu();
+        if (h.silly?.isOpen()) h.silly.back();
+        else if (menuOpen()) closeMenu();
         else if (sheetDrawer()) toggleDrawer(sheetDrawer());
         else if (backstageOpen()) els.backstage.classList.remove('uix-open');
         else if (state.view === 'chat') show('home');
@@ -2097,6 +2114,14 @@ export function createStage(h) {
             newFace.state = 'off';
             newFacePrompt(false);
             document.body.classList.remove('uix-has-speakers');
+        },
+        // What Silly's buttons do in Stage mode.
+        openChat: (spec) => open(spec),
+        crossover: (a, b) => discover.openCrossover(a, b),
+        persona: (avatar) => switchPersona(avatar),
+        openSilly,
+        sillyChanged() {
+            if (state.on && els && state.view === 'home') renderSilly();
         },
         // Something changed in SillyTavern (chat, cards, likes, effects).
         refresh(what) {

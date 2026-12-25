@@ -1,0 +1,216 @@
+/* Silly Tavern (the character): her portrait, her card on Home and her chat. */
+
+.sif {
+    --f-hair: color-mix(in srgb, var(--uio-accent, #b56cff) 78%, #ffffff);
+    --f-hair-d: color-mix(in srgb, var(--uio-accent, #b56cff) 72%, #1a1030);
+    --f-out: color-mix(in srgb, var(--uio-accent, #b56cff) 28%, #150f22);
+    --f-glow: #5cf2e3;
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+}
+
+.sif * { vector-effect: none; }
+.sif-hair, .sif-hair-d, .sif-skin, .sif-metal, .sif-vest, .sif-shirt, .sif-collar, .sif-bow, .sif-knot, .sif-fin, .sif-beer, .sif-foam { stroke: var(--f-out); stroke-width: 2.6; stroke-linejoin: round; }
+.sif-hair { fill: var(--f-hair); }
+.sif-hair-d { fill: var(--f-hair-d); }
+.sif-streak { fill: none; stroke: var(--f-hair); stroke-width: 4; stroke-linecap: round; }
+.sif-gloss { fill: none; stroke: #fff; stroke-opacity: 0.6; stroke-width: 4.5; stroke-linecap: round; }
+.sif-skin { fill: #fbeeea; }
+.sif-eyes ~ .sif-skin, .sif-eyes + .sif-skin { stroke: none; }
+.sif-shade { fill: #d9b9c9; fill-opacity: 0.7; }
+.sif-seam { fill: none; stroke: #b98fa3; stroke-opacity: 0.75; stroke-width: 1.7; stroke-linecap: round; }
+.sif-blush { fill: #ff7fa3; fill-opacity: 0.75; }
+.sif-white { fill: #1d1630; }
+.sif-iris { fill: var(--f-glow); }
+.sif-iris2 { fill: #d6fff9; fill-opacity: 0.55; }
+.sif-ring { fill: none; stroke: #0c5f66; stroke-width: 1.8; }
+.sif-pupil { fill: #0c3f4a; }
+.sif-shine { fill: #fff; }
+.sif-lash { fill: none; stroke: var(--f-out); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.sif-line { fill: none; stroke: var(--f-out); stroke-width: 4.2; stroke-linecap: round; stroke-linejoin: round; }
+.sif-brow { fill: none; stroke: var(--f-hair-d); stroke-width: 3.6; stroke-linecap: round; }
+.sif-mouth { fill: none; stroke: #7a3350; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.sif-thin { stroke-width: 2; }
+.sif-open { fill: #8c2f50; stroke: #5e1f38; stroke-width: 2.2; stroke-linejoin: round; }
+.sif-tooth { fill: #fff; }
+.sif-metal { fill: #c9cbdc; }
+.sif-fin { fill: #e9eaf4; }
+.sif-hubring { fill: #3a3550; stroke: #8f90a8; stroke-width: 2; }
+.sif-led { fill: var(--f-glow); }
+.sif-wire { fill: none; stroke: var(--f-out); stroke-width: 3.4; stroke-linecap: round; }
+.sif-bulb { stroke: var(--f-out); stroke-width: 2.2; }
+.sif-vest { fill: #2b2440; }
+.sif-shirt, .sif-collar { fill: #f7f4ff; }
+.sif-bow, .sif-knot { fill: var(--uio-accent, #b56cff); }
+.sif-beer { fill: #ffc24a; }
+.sif-handle { fill: none; stroke: #ffe3a3; stroke-width: 3; }
+.sif-foam { fill: #fffdf6; }
+.sif-spin { fill: none; stroke: var(--f-glow); stroke-width: 4; stroke-linecap: round; stroke-dasharray: 30 24; }
+
+/* She's alive: a blink, a bobbing antenna, a pulsing light. Transform and
+   opacity only, and nothing moves when the phone asks for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+    .usi-card-face .sif-eyes, .usi-big .sif-eyes { transform-origin: 100px 113px; animation: sif-blink 5.5s infinite; }
+    .usi-card-face .sif-antenna, .usi-big .sif-antenna { transform-origin: 101px 24px; animation: sif-bob 3.4s ease-in-out infinite; }
+    .usi-card-face .sif-bulb, .usi-big .sif-bulb { animation: sif-pulse 2.2s ease-in-out infinite; }
+    .sif-spin { transform-box: fill-box; transform-origin: center; animation: sif-spin 0.9s linear infinite; }
+    .usi-card-face:active .sif { transform: scale(0.94) rotate(-3deg); transition: transform 0.1s; }
+}
+@keyframes sif-blink { 0%, 94%, 100% { transform: none; } 97% { transform: scaleY(0.08); } }
+@keyframes sif-bob { 50% { transform: rotate(7deg); } }
+@keyframes sif-pulse { 50% { opacity: 0.45; } }
+@keyframes sif-spin { to { transform: rotate(360deg); } }
+
+/* ---------- on Home ---------- */
+.uix-silly { margin-bottom: 14px; }
+.uix-silly[hidden] { display: none; }
+#uix-home .usi-card { display: flex; align-items: flex-end; gap: 4px; }
+#uix-home .usi-card button { border: none; color: inherit; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+#uix-home .usi-card-face { flex: 0 0 104px; width: 104px; height: 108px; padding: 0; background: none; overflow: hidden; }
+#uix-home .usi-card-main {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin: 0 0 6px 8px;
+    padding: 11px 14px 12px;
+    border: 1px solid var(--uix-line) !important;
+    border-radius: 18px;
+    background: var(--uix-card);
+    text-align: left;
+}
+/* the bubble's tail */
+#uix-home .usi-card-main::before {
+    content: '';
+    position: absolute;
+    left: -6px;
+    bottom: 26px;
+    width: 11px;
+    height: 11px;
+    border: solid var(--uix-line);
+    border-width: 0 0 1px 1px;
+    background: var(--uix-card);
+    transform: rotate(45deg);
+}
+#uix-home .usi-card-main small { color: var(--uix-accent); font-size: 0.8em; font-weight: 700; }
+#uix-home .usi-line { font-size: 0.94em; line-height: 1.4; color: var(--uix-text); }
+#uix-home .usi-ask { color: var(--uix-dim); font-size: 0.84em; }
+#uix-home .usi-ask i { margin-left: 3px; font-size: 0.85em; }
+
+/* ---------- her chat ---------- */
+#usi-root {
+    --c-bg: #0e0d12;
+    --c-card: #1c1a23;
+    --c-line: rgba(255, 255, 255, 0.09);
+    --c-dim: rgba(236, 232, 243, 0.62);
+    --c-accent: var(--uio-accent, #b56cff);
+    --c-soft: var(--uio-accent-soft, rgba(181, 108, 255, 0.16));
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    height: var(--uio-vh, 100dvh);
+    z-index: 8600;
+    display: none;
+    flex-direction: column;
+    background: var(--c-bg);
+    color: #ece8f3;
+}
+#usi-root.usi-open { display: flex; animation: usi-in 0.22s ease-out; }
+@keyframes usi-in { from { opacity: 0; transform: translateY(16px); } }
+#usi-root * { box-sizing: border-box; }
+#usi-root button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+
+.usi-top { display: flex; align-items: center; gap: 10px; flex: 0 0 58px; padding: 0 10px; border-bottom: 1px solid var(--c-line); }
+.usi-icon { flex: 0 0 40px; width: 40px; height: 40px; border: none; border-radius: 12px; background: none; font-size: 1.1em; }
+.usi-top-face, .usi-face { flex: none; overflow: hidden; border-radius: 50%; background: var(--c-soft); }
+.usi-top-face { width: 40px; height: 40px; }
+.usi-top-name { flex: 1; min-width: 0; line-height: 1.25; }
+.usi-top-name b, .usi-top-name small { display: block; }
+.usi-top-name small { color: var(--c-dim); font-size: 0.8em; }
+.usi-notes-on [data-s="notes"] { background: var(--c-soft) !important; color: var(--c-accent) !important; }
+
+.usi-log {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 16px 14px 20px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.usi-me, .usi-her { display: flex; margin-bottom: 14px; }
+.usi-me { justify-content: flex-end; }
+.usi-her { align-items: flex-start; gap: 9px; }
+.usi-face { width: 38px; height: 38px; }
+.usi-say { min-width: 0; max-width: calc(100% - 60px); }
+.usi-bub { width: fit-content; max-width: 100%; padding: 10px 14px; border-radius: 18px; line-height: 1.48; overflow-wrap: anywhere; }
+.usi-me .usi-bub { max-width: 82%; border-bottom-right-radius: 6px; background: color-mix(in srgb, var(--c-accent) 72%, #150a2c); color: #fff; }
+.usi-her .usi-bub { border: 1px solid var(--c-line); border-top-left-radius: 6px; background: var(--c-card); }
+.usi-bub p { margin: 0; }
+.usi-bub p + p, .usi-bub ul + p, .usi-bub p + ul { margin-top: 8px; }
+.usi-bub ul { margin: 0; padding-left: 18px; }
+.usi-bub li + li { margin-top: 5px; }
+.usi-bub b { color: #fff; }
+.usi-bub code { padding: 1px 5px; border-radius: 5px; background: rgba(255, 255, 255, 0.09); font-size: 0.9em; color: inherit; }
+.usi-err small { display: block; margin-top: 6px; color: var(--c-dim); }
+.usi-meta { display: block; margin-top: 6px; color: var(--c-dim); font-size: 0.8em; line-height: 1.4; }
+.usi-acts { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+.usi-acts button, .usi-starters button {
+    min-height: 40px;
+    padding: 8px 15px;
+    border: 1px solid var(--uio-accent-line, rgba(181, 108, 255, 0.45));
+    border-radius: 14px;
+    background: var(--c-soft);
+    font-size: 0.92em;
+    font-weight: 600;
+    text-align: left;
+}
+
+.usi-wait .usi-bub { display: flex; align-items: center; gap: 4px; color: var(--c-dim); }
+.usi-wait .usi-bub span { margin-right: 4px; }
+.usi-wait .usi-bub i { width: 5px; height: 5px; border-radius: 50%; background: var(--c-accent); animation: usi-dot 1.1s infinite; }
+.usi-wait .usi-bub i:nth-of-type(2) { animation-delay: 0.16s; }
+.usi-wait .usi-bub i:nth-of-type(3) { animation-delay: 0.32s; }
+@keyframes usi-dot { 0%, 70%, 100% { opacity: 0.25; } 35% { opacity: 1; } }
+
+.usi-hello { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100%; text-align: center; }
+.usi-big { width: min(230px, 58vw); aspect-ratio: 1; overflow: hidden; }
+.usi-hello p { max-width: 400px; margin: 16px 0 20px; font-size: 1.12em; line-height: 1.45; }
+.usi-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+
+.usi-form { display: flex; align-items: flex-end; gap: 8px; flex: none; width: 100%; max-width: 720px; margin: 0 auto; padding: 8px 12px max(10px, env(safe-area-inset-bottom)); }
+#usi-root .usi-in {
+    flex: 1;
+    min-width: 0;
+    height: 44px;
+    max-height: 140px;
+    margin: 0;
+    padding: 10px 15px;
+    border: 1px solid var(--c-line);
+    border-radius: 22px;
+    background: var(--c-card);
+    color: inherit;
+    font: inherit;
+    font-size: 16px;
+    line-height: 1.4;
+    resize: none;
+    outline: none;
+}
+#usi-root .usi-in:focus { border-color: var(--uio-accent-line, rgba(181, 108, 255, 0.45)); box-shadow: 0 0 0 3px var(--c-soft); }
+#usi-root .usi-send { flex: 0 0 44px; height: 44px; border: none; border-radius: 50%; background: var(--c-accent); color: #fff; }
+.usi-notes-on .usi-form { display: none; }
+
+.usi-notes h3 { margin: 6px 0 6px; font-size: 1.1em; }
+.usi-notes h3:not(:first-child) { margin-top: 28px; }
+.usi-dim, .usi-empty { margin: 0 0 12px; color: var(--c-dim); font-size: 0.9em; line-height: 1.45; }
+.usi-note { display: flex; align-items: center; gap: 8px; margin-bottom: 7px; padding: 5px 5px 5px 14px; border: 1px solid var(--c-line); border-radius: 14px; background: var(--c-card); }
+.usi-note span { flex: 1; min-width: 0; line-height: 1.4; overflow-wrap: anywhere; }
+.usi-wide { width: 100%; min-height: 48px; margin: 4px 0 14px; border: 1px solid var(--c-line); border-radius: 14px; background: var(--c-card); }
+.usi-wide:disabled { opacity: 0.45; cursor: default; }

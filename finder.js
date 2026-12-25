@@ -660,8 +660,13 @@ export function createFinder(h) {
     }
 
     return {
-        open() {
+        open(query = '') {
             ensure().classList.add('uil-open');
+            if (typeof query === 'string' && query) {
+                if (!st.loaded) pickTags();
+                st.query = query;
+                return load();
+            }
             if (!st.loaded) {
                 pickTags();
                 render();

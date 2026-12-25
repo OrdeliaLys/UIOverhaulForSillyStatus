@@ -397,7 +397,11 @@ export function createDiscover(api) {
         xo.picking = null;
     }
 
-    function openCrossover() {
+    function openCrossover(a = null, b = null) {
+        if (a && b) {
+            xo.a = a;
+            xo.b = b;
+        }
         xo.error = '';
         xo.picking = xo.a ? null : 'a';
         sheetOn = true;

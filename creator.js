@@ -1153,7 +1153,8 @@ export function createCreator(h) {
     }
 
     return {
-        open() {
+        open(idea = '') {
+            if (typeof idea === 'string' && idea) st.idea = idea;
             st.view = 'idea';
             st.error = '';
             st.draft = null;

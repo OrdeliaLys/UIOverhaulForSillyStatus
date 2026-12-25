@@ -59,6 +59,37 @@ export async function askRaw(ctx, system, user, responseLength = 2500) {
     return unguardMacros(raw);
 }
 
+// A whole conversation in one request: [{ role, content }, ...]. The messages
+// can hold text from cards, chats and presets, so every {{macro}} in them is
+// defused first; otherwise SillyTavern would run it ({{setvar}}, {{random}}…).
+// The answer is read straight from the response, without the clean-up meant
+// for story replies (regex scripts, cutting at a group member's name).
+export async function askMessages(ctx, messages, responseLength = 3000) {
+    const chatCompletion = (ctx.mainApi ?? 'openai') === 'openai';
+    const defuse = (t) => guardMacros(t).replace(/\{\{/g, '{').replace(/\}\}/g, '}');
+    const once = async (len) => {
+        const prompt = messages.map(m => ({
+            role: m.role,
+            content: defuse(m.content),
+            ...(chatCompletion || m.role === 'system' ? {} : { name: m.role === 'user' ? 'Them' : 'Silly' }),
+        }));
+        try {
+            const text = ctx.generateRawData && ctx.extractMessageFromData
+                ? ctx.extractMessageFromData(await ctx.generateRawData({ prompt, responseLength: len }))
+                : await ctx.generateRaw({ prompt, responseLength: len, trimNames: false });
+            return stripThinking(text);
+        } catch (err) {
+            if (!isEmptyError(err)) throw err;
+            return '';
+        }
+    };
+    const text = await once(responseLength) || await once(Math.min(Math.max(responseLength * 3, 8000), 16000));
+    if (!text) {
+        throw new Error('The AI sent back nothing, twice. Usually that means it ran out of length while thinking, or was refused. Try again, or check the server window for an error.');
+    }
+    return unguardMacros(text);
+}
+
 export async function ask(ctx, system, user, responseLength = 2500) {
     return stripThinking(await askRaw(ctx, system, user, responseLength));
 }

@@ -4,7 +4,7 @@
 // a per-card Like Tracker. It only adds styles and small buttons: it never
 // moves SillyTavern's own elements, so other extensions keep working.
 
-const VERSION = '2.20.2';
+const VERSION = '2.21.0';
 const MODULE = 'ui_overhaul';
 
 import { createStage } from './stage.js';
@@ -14,6 +14,7 @@ import { createAccents } from './accents.js';
 import { createCreator } from './creator.js';
 import { createLore } from './lore.js';
 import { createFinder } from './finder.js';
+import { createSilly } from './silly.js';
 
 // Stage mode's stylesheet loads only with the module, next to this file.
 (() => {
@@ -33,6 +34,10 @@ import { createFinder } from './finder.js';
     loreCss.rel = 'stylesheet';
     loreCss.href = new URL('./lore.css', import.meta.url).href;
     document.head.appendChild(loreCss);
+    const sillyCss = document.createElement('link');
+    sillyCss.rel = 'stylesheet';
+    sillyCss.href = new URL('./silly.css', import.meta.url).href;
+    document.head.appendChild(sillyCss);
 })();
 
 const STYLES = {
@@ -61,6 +66,7 @@ const DEFAULTS = {
     stageSort: 'recent',
     chrome: true,       // restyle the top bar, panel headers and other extensions' buttons
     sharp: true,        // load full-size portraits instead of SillyTavern's small thumbnails
+    sillyHome: true,    // Silly Tavern, the robot girl, on Stage's Home
     castNudge: true,    // Stage chat: offer a card (and a group) when someone new turns up
     likes: {},       // avatar file -> count
     likeNames: {},   // avatar file -> last known name (for the tracker)
@@ -406,6 +412,58 @@ const finder = createFinder({
     },
 });
 
+// Silly Tavern, the robot girl who knows this library. Her suggestions are
+// buttons; tapping one ends up here.
+const silly = createSilly({
+    ctx,
+    settings,
+    save,
+    escapeHtml,
+    likeCount,
+    tagNamesOf: (key) => tagNamesOf(key),
+    likeInsights: () => likeInsights(),
+    accents,
+    homeChanged: () => stage.sillyChanged(),
+    run: async (a) => {
+        const c = ctx();
+        const inStage = settings().enabled && settings().complete;
+        const index = a.avatar ? (c.characters ?? []).findIndex(ch => ch?.avatar === a.avatar) : -1;
+        const gone = () => globalThis.toastr?.info?.('That card isn\'t in your library any more.');
+        try {
+            switch (a.do) {
+                case 'chat':
+                    if (index < 0) return gone();
+                    return inStage ? await stage.openChat(`char:${index}`) : await c.selectCharacterById?.(index, { switchMenu: false });
+                case 'group': {
+                    const g = c.groups?.find(x => String(x.id) === String(a.id));
+                    if (!g) return globalThis.toastr?.info?.('That group is gone.');
+                    return inStage ? await stage.openChat(`group:${g.id}`) : await c.executeSlashCommandsWithOptions(`/go ${JSON.stringify(g.name)}`);
+                }
+                case 'profile':
+                    if (index < 0) return gone();
+                    return inStage ? stage.profile(index) : await c.selectCharacterById?.(index, { switchMenu: false });
+                case 'like': return index < 0 ? gone() : setLikes(a.avatar, likeCount(a.avatar) + 1, c.characters[index].name, 'tap');
+                case 'pictures': return index < 0 ? gone() : creator.picture(a.avatar);
+                case 'crossover': return stage.crossover(a.a, a.b);
+                case 'persona':
+                    if (inStage) await stage.persona(a.avatar);
+                    else await c.executeSlashCommandsWithOptions(`/persona-set mode=lookup ${JSON.stringify(a.avatar)}`);
+                    return globalThis.toastr?.info?.(`Playing as ${c.powerUserSettings?.personas?.[a.avatar] ?? 'them'}.`);
+                case 'find': return finder.open(a.query);
+                case 'create': return creator.open(a.idea);
+                case 'lorebook': return lore.open(a.avatar ? { source: 'char', avatar: a.avatar } : {});
+                case 'wrapped': return wrapped.make();
+                case 'settings':
+                    if (inStage) return stage.openDrawer(a.drawer);
+                    if (!document.querySelector(`#${a.drawer} > .drawer-content.openDrawer`)) document.querySelector(`#${a.drawer} > .drawer-toggle`)?.click();
+            }
+        } catch (err) {
+            console.error('[UI Overhaul] that button failed', a, err);
+            globalThis.toastr?.error?.(String(err?.message ?? err));
+        }
+    },
+});
+
 // Settings: accents for whoever is in the current chat, plus side characters.
 function renderAccentSettings() {
     const box = document.getElementById('uio-accents');
@@ -477,6 +535,7 @@ const stage = createStage({
     creator,
     lore,
     finder,
+    silly,
     like: (avatar) => setLikes(avatar, likeCount(avatar) + 1, characterByAvatar(avatar)?.name, 'tap'),
     fullImageUrl: (src) => fullImageUrl(src),
     reapply: () => {
@@ -832,6 +891,12 @@ function buildSettings() {
                     <button type="button" class="menu_button" id="uio-undo" title="Undo the last change"><i class="fa-solid fa-rotate-left"></i> Undo</button>
                     <button type="button" class="menu_button" id="uio-reset-all" title="Set every count to zero"><i class="fa-solid fa-trash-can"></i> Reset all</button>
                 </div>
+                <b>Silly Tavern</b>
+                <small class="uio-muted">The robot girl who knows your cards, chats and taste. Ask her anything about your setup.</small>
+                <div class="uio-presets">
+                    <button type="button" class="menu_button" id="uio-silly"><i class="fa-solid fa-robot"></i> Talk to Silly</button>
+                </div>
+                <label class="checkbox_label"><input type="checkbox" data-k="sillyHome"> Show her on Stage's Home</label>
                 <b>Characters</b>
                 <div class="uio-presets">
                     <button type="button" class="menu_button" id="uio-generate"><i class="fa-solid fa-wand-magic-sparkles"></i> Generate a character</button>
@@ -886,6 +951,7 @@ function buildSettings() {
         else setLikes(avatar, likeCount(avatar) + Number(btn.dataset.t), characterByAvatar(avatar)?.name);
     });
     wrap.querySelector('#uio-wrap').addEventListener('click', () => wrapped.make());
+    wrap.querySelector('#uio-silly').addEventListener('click', () => (settings().complete ? stage.openSilly() : silly.open()));
     wrap.querySelector('#uio-generate').addEventListener('click', () => creator.open());
     wrap.querySelector('#uio-nai').addEventListener('click', () => creator.nai());
     wrap.querySelector('#uio-lore').addEventListener('click', () => lore.open());
