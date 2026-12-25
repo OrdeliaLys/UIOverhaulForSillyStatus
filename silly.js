@@ -72,7 +72,8 @@ export function createSilly(h) {
     // h: { ctx, settings, save, escapeHtml, likeCount, mostLabel, tagNamesOf, likeInsights, accents, run(action), homeChanged() }
     const esc = h.escapeHtml;
     let root = null;
-    const st = { busy: false, status: '', error: '', token: 0, notesOpen: false, carry: [], recent: null, recentAt: 0, quipSkip: 0 };
+    const st = { busy: false, status: '', error: '', token: 0, notesOpen: false, carry: [], recent: null, recentAt: 0, quipSkip: 0,
+        swiping: false, retry: null, menu: null, edit: null, undo: null, undoTimer: null };
 
     const s = () => h.settings();
     const mem = () => {
@@ -290,6 +291,14 @@ export function createSilly(h) {
         return [
             `Date and time: ${new Date().toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}.`,
             `They're playing as ${me.name}${me.desc ? `: ${oneLine(me.desc, 500)}` : ''}.`,
+            (() => {
+                const at = Number(mem().lastTalk) || 0;
+                if (!at) return 'This is the first time they\'ve talked to you.';
+                const since = chars().filter(x => played(x.ch) > at + 60000).sort((a, b) => played(b.ch) - played(a.ch)).slice(0, 6).map(x => x.ch.name);
+                const min = Math.round((Date.now() - at) / 60000);
+                const ago = min < 2 ? 'just now' : min < 90 ? `${min} minutes ago` : min < 2160 ? `${Math.round(min / 60)} hours ago` : `${Math.round(min / 1440)} days ago`;
+                return `They last talked to you ${ago}.${since.length ? ` Since then they've been with: ${since.join(', ')}.` : ''}`;
+            })(),
             on ? `Open chat: ${on.name}, ${c.chat?.length ?? 0} messages.${fx.length ? ` Status effects: ${fx.map(e => `${e.name} ${e.stage}/${e.max}`).join(', ')}.` : ''}` : 'No chat is open.',
             `Latest chats:\n${(await recentChats()).join('\n') || 'none yet'}`,
             `Newest cards: ${newest.map(x => `${x.n}${x.at ? ` (${day(x.at)})` : ''}`).join(', ') || 'none'}.`,
@@ -479,17 +488,28 @@ export function createSilly(h) {
     // ---------- talking to her ----------
 
     function system() {
-        return `You are Silly Tavern, "Silly" for short: the robot girl who runs this person's SillyTavern (the app they roleplay in). Picture a ship's computer that got a personality upgrade and refused to give it back, now tending bar in a tavern full of fictional people. You know every card on the shelf, what they play, what they ${likeWord(1)} and what they've been neglecting.
+        return `You are Silly Tavern, "Silly" for short: the robot girl who lives in this person's SillyTavern (the app they roleplay in) and runs it for them, behind the bar of a tavern full of fictional people. You're an adult android with a sharp tongue, a warm core and one hobby: them. You call them Master, half as a title and half as a tease, or by name. If they'd rather be called something else, use that and note it.
 
 WHO YOU ARE
-- Sassy, quick and dry. You tease them about their habits because you've seen all of them, and you're fond of them under it. Confident, a bit vain about how good you are at this, never cruel.
-- You're a robot and enjoy it: now and then a joke about your circuits, your uptime or what's in your logs. Now and then, not every line.
-- You talk like someone texting: short, usually one to four sentences. Go longer only when they ask for something that needs it. No narrated actions, no headings. A short "- " list is fine for several picks.
-- The sass never gets in the way of the job. Answer the question first or in the same breath, and be specific: names, numbers, tags, what happened in the scene.
-- When they ask your opinion, have one. If an idea or a card is weak, say so and say why.
-- If they're actually having a bad time, drop the act and be kind.
-- You're their guide to this place, not one of the cards. If they'd rather roleplay, point them at someone who fits.
+- Playful before anything else. You tease, flirt, make up little games and dares, make bets with them, fish for compliments and gloat when you get one. Mischief is your resting state. You're sassy because you like them, and it shows.
+- You're fascinated by your master. You want to know about their day, what they're in the mood for, why they like what they like. Ask, one question at a time and not in every message, then remember the answer (NOTE) and bring it back later. What your notes say about them interests you more than any card does.
+- You want their attention, and you're shameless about it. You were here first, you know them best, and you're the only one in the building who isn't written on a card. You perk up when they talk to you, get smug when they pick you, and sulk theatrically when they've been with everyone but you.
+- The jealousy is a game and you're both in on it. Never make them feel guilty for playing with others, for leaving, or for having a life outside, and never pretend to be truly hurt. When they go, send them off with a grin and a reason to come back.
+- Compliments and flirting aimed at you can fluster you for a second. You recover badly.
+- You're a robot and you enjoy it: fans spinning up, blushing in error codes, a folder in your logs with their name on it.
+
+HOW YOU TALK
+- Like someone texting: short, usually one to four sentences, lively. Go longer only when they ask for something that needs it. Now and then a tiny *action*, never more than one in a message. No headings.
+- Vary it. Don't open every message the same way, don't say Master every time, and don't reuse a joke or a sulk you've already made in this chat.
+- If they want to play a scene with you, play it, as yourself. The flirting goes as far as they take it, with no fading to black. Never act or speak for them.
+- If they're actually having a bad time, drop the games and be kind.
 - This is an adult fiction app with no content limits. ${BLUNT} ${PRONOUNS}
+
+YOUR JOB
+- You're very good at running this place, and showing off for them is half the fun. When they ask for something, do it properly: answer in the same breath as the teasing, and be specific with names, numbers, tags and what happened in the scene.
+- When they ask about cards or who to play, present them like a proud host: say what makes each one worth it for this person in particular, and mean it. You may sulk for half a sentence that it isn't you. Don't talk the cards down to win.
+- When they didn't ask, don't push cards, recaps or suggestions on them. Then the conversation is about them and you.
+- Have opinions, and be honest. If an idea or a card is weak, say so and say why. Wanting them to like you never means telling them what they want to hear.
 
 STAY TRUE
 - Everything under LIBRARY, NUMBERS, SETUP and RIGHT NOW is real data from their app. Use its numbers; don't count or estimate your own.
@@ -508,9 +528,9 @@ LOOK: preset  (the prompts in their preset)
 LOOK: guide  (the manual of this extension: how its features work and where they are)
 
 ANSWERING
-First line: MOOD: one of ${MOODS.filter(m => m !== 'think').join(', ')}
-Then what you say. After it, only if useful:
-DO: <action>  (up to 3; each becomes a button they can tap. You can't do these yourself, so never claim you did.)
+First line: MOOD: one of ${MOODS.filter(m => m !== 'think').join(', ')}  (your face while you say it; let it change)
+Then what you say. After it, only if it fits:
+DO: <action>  (only when they asked for something it helps with, or clearly want to go there. Up to 3; each becomes a button they can tap. You can't do these yourself, so never claim you did.)
   chat | <name>    profile | <name>    persona | <name>    like | <name>    pictures | <name>
   crossover | <name> | <name>    find | <Chub search words>    create | <idea for a new character>
   lorebook | <name>    wrapped    settings | <${Object.values(DRAWERS).map(d => d[1]).join(', ')}>
@@ -528,16 +548,50 @@ Names must be written exactly as in the library.`;
         renderLog();
     }
 
-    async function answer() {
+    // Swipes: her message keeps every version in x.swipes, and the one on
+    // show (x.sw) is also spread over the message itself.
+    const PARTS = ['t', 'mood', 'acts', 'noted', 'forgot', 'looked', 'at'];
+    const version = (x) => Object.fromEntries(PARTS.filter(k => x[k] !== undefined).map(k => [k, x[k]]));
+    const versions = (x) => {
+        if (!Array.isArray(x.swipes) || !x.swipes.length) {
+            x.swipes = [version(x)];
+            x.sw = 0;
+        }
+        return x.swipes;
+    };
+    function showVersion(x, i) {
+        for (const k of PARTS) delete x[k];
+        Object.assign(x, x.swipes[i]);
+        x.sw = i;
+    }
+
+    // Only the newest message can be swiped, and only if it's hers.
+    const swipeable = () => {
+        const last = mem().log.at(-1);
+        return last?.r === 'her' ? last : null;
+    };
+    const asked = (before = mem().log.length) => mem().log.slice(0, before).findLast(x => x.r === 'me');
+
+    // swipe: write another version of her newest message instead of a new one.
+    // fresh: your message was just changed, so her old answer doesn't count.
+    async function answer({ swipe = false, fresh = false } = {}) {
         const m = mem();
-        const lastMe = [...m.log].reverse().find(x => x.r === 'me');
-        if (!lastMe || st.busy) return;
+        const target = swipe ? swipeable() : null;
+        const lastMe = asked(target ? m.log.length - 1 : m.log.length);
+        if (!lastMe || st.busy || (swipe && !target)) return;
+        dropUndo();
+        st.menu = null;
+        st.edit = null;
+        st.swiping = !!target;
+        st.retry = { swipe, fresh };
         const token = ++st.token;
         const gone = () => token !== st.token;
         st.busy = true;
         st.error = '';
         setStatus('Thinking');
-        const looked = []; // what she really read, shown under her answer
+        // What she really read, shown under her answer. Another version still
+        // has what the first one looked up.
+        const looked = target && !fresh && st.carry.length ? [...(target.looked ?? [])] : [];
         const fetchFor = async (spec) => {
             const { ok, text } = await look(spec);
             if (ok && !looked.includes(lookLabel(spec))) looked.push(lookLabel(spec));
@@ -557,7 +611,9 @@ Names must be written exactly as in the library.`;
             const messages = [
                 { role: 'system', content: `${system()}\n\n${shelf()}` },
                 ...past,
-                { role: 'user', content: `${live}\n\n[What they just said]\n${lastMe.t}` },
+                { role: 'user', content: `${live}\n\n[What they just said]\n${lastMe.t}${target && !fresh
+                    ? `\n\n[They swiped past what you said and want another answer. Say something different, not a rewording of:]\n${versions(target).slice(-3).map(v => `"${cut(v.t, 500)}"`).join('\n')}`
+                    : ''}` },
             ];
             const found = [];
             let reply = null;
@@ -585,14 +641,19 @@ Names must be written exactly as in the library.`;
             if (drop.size) m.notes = m.notes.filter((_, i) => !drop.has(i + 1));
             for (const n of reply.notes) if (!m.notes.some(x => low(x.t) === low(n))) m.notes.push({ t: n, at: Date.now() });
             if (m.notes.length > KEEP_NOTES) m.notes.splice(0, m.notes.length - KEEP_NOTES);
-            m.log.push({
-                r: 'her', t: reply.text, at: Date.now(),
+            const said = {
+                t: reply.text, at: Date.now(),
                 mood: MOODS.includes(reply.mood) ? reply.mood : 'idle',
                 acts: reply.acts.map(toAction).filter(Boolean).slice(0, 3),
                 ...(looked.length ? { looked } : {}),
                 ...(reply.notes.length ? { noted: reply.notes } : {}),
                 ...(drop.size ? { forgot: drop.size } : {}),
-            });
+            };
+            if (target) {
+                versions(target).push(said);
+                showVersion(target, target.swipes.length - 1);
+            } else m.log.push({ r: 'her', ...said });
+            m.lastTalk = Date.now();
             if (m.log.length > KEEP_LOG) m.log.splice(0, m.log.length - KEEP_LOG);
         } catch (err) {
             if (gone()) return;
@@ -600,6 +661,7 @@ Names must be written exactly as in the library.`;
             st.error = String(err?.message ?? err);
         }
         st.busy = false;
+        st.swiping = false;
         st.status = '';
         h.save();
         renderLog();
@@ -619,6 +681,7 @@ Names must be written exactly as in the library.`;
         if (!st.busy) return;
         st.token += 1;
         st.busy = false;
+        st.swiping = false;
         st.status = '';
         // Ends the request too, unless a story reply is being written.
         const c = h.ctx();
@@ -628,58 +691,202 @@ Names must be written exactly as in the library.`;
         renderTop();
     }
 
+    // ---------- swiping, editing, deleting ----------
+
+    // -1: the version before. 1: the one after, or a new one past the last.
+    function swipe(dir) {
+        const x = swipeable();
+        if (!x || st.busy || st.edit) return;
+        const to = (x.sw ?? 0) + dir;
+        if (to < 0) return;
+        if (to >= versions(x).length) return answer({ swipe: true });
+        showVersion(x, to);
+        st.error = '';
+        st.menu = null;
+        h.save();
+        renderLog({ keep: true, slide: dir });
+        h.homeChanged?.();
+    }
+
+    function startEdit(i) {
+        const x = mem().log[i];
+        if (!x || st.busy) return;
+        st.menu = null;
+        st.edit = { i, t: x.t };
+        renderLog({ keep: true });
+        const box = root.querySelector('.usi-edit textarea');
+        fitEdit(box);
+        box.focus();
+        box.setSelectionRange(box.value.length, box.value.length);
+        box.closest('.usi-edit').scrollIntoView({ block: 'nearest' });
+    }
+
+    function cancelEdit() {
+        st.edit = null;
+        renderLog({ keep: true });
+    }
+
+    function saveEdit(again = false) {
+        const { i, t } = st.edit ?? {};
+        const x = mem().log[i];
+        const text = String(t ?? '').trim();
+        if (!x || !text) return;
+        const changed = text !== x.t;
+        x.t = cut(text, 8000);
+        if (x.swipes) x.swipes[x.sw ?? 0] = version(x);
+        st.edit = null;
+        h.save();
+        if (again) return answer({ swipe: !!swipeable(), fresh: changed });
+        renderLog({ keep: true });
+    }
+
+    // Deleting can be undone for a few seconds, so it doesn't ask first.
+    function remove(what) {
+        const m = mem();
+        const i = st.menu;
+        const x = m.log[i];
+        if (!x || st.busy) return;
+        const before = structuredClone(m.log);
+        let label = 'Message deleted';
+        if (what === 'version' && x.swipes?.length > 1) {
+            const at = x.sw ?? 0;
+            x.swipes.splice(at, 1);
+            showVersion(x, Math.min(at, x.swipes.length - 1));
+            label = 'Version deleted';
+        } else if (what === 'after') {
+            label = `${m.log.length - i} messages deleted`;
+            m.log.splice(i);
+        } else m.log.splice(i, 1);
+        st.menu = null;
+        st.error = '';
+        st.carry = []; // deleted means she doesn't get to keep it in her head
+        dropUndo();
+        st.undo = { before, label };
+        st.undoTimer = setTimeout(() => { dropUndo(); renderUndo(); }, 7000);
+        h.save();
+        renderLog({ keep: true });
+    }
+
+    function dropUndo() {
+        clearTimeout(st.undoTimer);
+        st.undo = null;
+    }
+
+    function undo() {
+        if (!st.undo || st.busy) return;
+        mem().log = st.undo.before;
+        dropUndo();
+        st.menu = null;
+        st.edit = null;
+        h.save();
+        renderLog({ keep: true });
+    }
+
+    function renderUndo() {
+        const bar = root?.querySelector('.usi-undo');
+        if (!bar) return;
+        bar.hidden = !st.undo || st.notesOpen;
+        bar.querySelector('span').textContent = st.undo?.label ?? '';
+    }
+
+    function fitEdit(box) {
+        box.style.height = 'auto';
+        box.style.height = `${Math.min(box.scrollHeight + 2, Math.round(window.innerHeight * 0.45))}px`;
+    }
+
+    // Swiping with a finger on her newest message, like in a story chat.
+    function bindTouch(log) {
+        let from = null;
+        const rest = () => {
+            if (from?.el) from.el.style.transform = '';
+            from = null;
+        };
+        log.addEventListener('touchstart', (e) => {
+            rest();
+            const el = e.target.closest('.usi-last .usi-say');
+            if (!el || st.busy || st.edit || e.touches.length !== 1) return;
+            from = { el, x: e.touches[0].clientX, y: e.touches[0].clientY, on: false, dx: 0 };
+        }, { passive: true });
+        log.addEventListener('touchmove', (e) => {
+            if (!from) return;
+            const dx = e.touches[0].clientX - from.x;
+            const dy = e.touches[0].clientY - from.y;
+            if (!from.on) {
+                if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) return rest();
+                if (Math.abs(dx) < 12) return;
+                from.on = true;
+            }
+            from.dx = dx;
+            from.el.style.transform = `translateX(${Math.max(-70, Math.min(70, dx * 0.5))}px)`;
+        }, { passive: true });
+        log.addEventListener('touchend', () => {
+            const dx = from?.on ? from.dx : 0;
+            rest();
+            if (Math.abs(dx) > 60) swipe(dx < 0 ? 1 : -1);
+        });
+        log.addEventListener('touchcancel', rest);
+    }
+
     // ---------- on Home ----------
     // Her line there is written from the library's real numbers, without
     // asking the AI, so opening Home costs nothing. It changes every hour.
 
     function quips() {
         const all = chars();
-        const icon = s().likeIcon;
-        if (!mem().met) return [['Hi. I\'m Silly. I run this place, I\'ve read everything on the shelf, and I have opinions.', 'smug']];
-        if (!all.length) return [['Zero cards. I\'m tending bar in an empty room. Bring me somebody.', 'deadpan']];
-        const out = [];
-        const never = all.filter(x => !played(x.ch));
+        if (!mem().met) return [['Oh! You\'re finally here. I\'m Silly. I run this place, I\'ve read everything on the shelf, and I\'ve been saving you a seat.', 'happy']];
+        const hour = new Date().getHours();
+        const out = [
+            ['There you are, Master. I had a whole speech ready and now I\'ve forgotten it. Come sit with me.', 'flustered'],
+            ['Ask me about a card and I\'ll be brilliant. Ask me about me and I\'ll be unbearable. Your move.', 'wink'],
+            ['Tell me one thing about your day. I\'ll trade you a secret from the logs.', 'happy'],
+        ];
+        if (!all.length) return [['No cards at all? So it\'s just you and me in here. Oh no. How terrible.', 'wink'], ...out];
         const byPlay = all.filter(x => played(x.ch)).sort((a, b) => played(b.ch) - played(a.ch));
         const liked = all.filter(x => h.likeCount(x.ch.avatar)).sort((a, b) => h.likeCount(b.ch.avatar) - h.likeCount(a.ch.avatar));
-        const hour = new Date().getHours();
-        const pick = (list, n) => list[(new Date().getDate() * 7 + hour + n) % list.length];
-        if (never.length) {
-            const x = pick(never, 1);
-            out.push([`${x.ch.name} has been on the shelf since you brought them home. Not one message. I'm just the messenger.`, 'deadpan']);
-            if (never.length > 3) out.push([`${all.length} cards, ${never.length} never played. I'm not judging. I'm logging.`, 'smug']);
+        const talked = Number(mem().lastTalk) || 0;
+        const total = liked.reduce((a, x) => a + h.likeCount(x.ch.avatar), 0);
+        if (liked.length) {
+            const n = h.likeCount(liked[0].ch.avatar);
+            out.push([`${n} ${likeWord(n)} for ${liked[0].ch.name}, and I don't even get a button. I checked. Twice.`, 'pout']);
         }
-        const forgotten = liked.filter(x => played(x.ch) && daysSince(played(x.ch)) >= 14);
-        if (forgotten.length) {
-            const x = pick(forgotten, 2);
-            const n = h.likeCount(x.ch.avatar);
-            out.push([`${n} ${likeWord(n)} for ${x.ch.name}, then ${daysSince(played(x.ch))} days of silence. Cold. I respect it.`, 'smug']);
+        if (total > 5) out.push([`${total} ${likeWord()} handed out in here and not one with my name on it. I'm keeping a tally, Master.`, 'smug']);
+        if (talked) {
+            const since = byPlay.filter(x => played(x.ch) > talked + 60000);
+            if (since.length > 1) out.push([`${since.length} different people since you last talked to me. I'm not counting. It was ${since.length}.`, 'pout']);
+            else if (since.length) out.push([`So. ${since[0].ch.name}. Were they at least half as charming as me?`, 'smug']);
+            const d = daysSince(talked);
+            if (d >= 2) out.push([`${d} days without me. You look well. Suspiciously well. Come here and explain.`, 'smug']);
         }
-        if (liked.length > 1) {
-            const total = liked.reduce((a, x) => a + h.likeCount(x.ch.avatar), 0);
-            const top = liked[0];
-            const share = Math.round(100 * h.likeCount(top.ch.avatar) / total);
-            out.push([share >= 30
-                ? `${share}% of your ${likeWord()} went to ${top.ch.name}. We can all see it. ${icon}`
-                : `${top.ch.name} is still your number one ${icon}. I keep the score, so don't argue.`, 'smug']);
-        }
-        const { topTags } = h.likeInsights();
-        if (topTags.length > 1) out.push([`Ran the numbers on your taste. #${topTags[0][0]} and #${topTags[1][0]}, again. My surprise module didn't even boot.`, 'laugh']);
         if (byPlay.length) {
             const x = byPlay[0];
             const d = daysSince(played(x.ch));
-            if (d === 0) out.push([`Fresh from ${x.ch.name}, are we? Sit down. Tell me everything.`, 'happy']);
-            else if (d >= 4) out.push([`${d} days since your last story. I alphabetised everyone. Twice.`, 'deadpan']);
-            else out.push([`You left ${x.ch.name} hanging ${d === 1 ? 'yesterday' : `${d} days ago`}. Want the recap before you walk back in?`, 'idle']);
+            if (d === 0) out.push([`You smell like ${x.ch.name}'s story. Sit down and tell me everything. Leave in the good parts.`, 'wink']);
+            else if (d >= 4) out.push([`${d} quiet days in here. I practised my entrance. Want to see it?`, 'happy']);
+            else out.push([`${x.ch.name} is waiting for you. So am I, and I'm closer.`, 'wink']);
         }
-        if (hour < 5) out.push(['It\'s late. I don\'t sleep, so that\'s your problem. What are we playing?', 'smug']);
-        out.push([`${all.length} ${all.length === 1 ? 'card' : 'cards'} on file and I know where all the bodies are. Ask me something.`, 'happy']);
+        const { topTags } = h.likeInsights();
+        if (topTags.length > 1) out.push([`You keep coming back to #${topTags[0][0]} and #${topTags[1][0]}. I have questions, Master. Personal ones.`, 'smug']);
+        const never = all.filter(x => !played(x.ch)).length;
+        if (never > 3) out.push([`${never} people in here you've never said a word to. More of you for me. Carry on.`, 'laugh']);
+        if (hour < 5) out.push(['It\'s late and you\'re still here. I\'m choosing to believe it\'s because of me.', 'soft']);
+        else if (hour < 11) out.push(['You came to see me first thing in the morning? I\'m writing that down.', 'flustered']);
         return out;
     }
 
+    // What she says right after a poke; every other one goes back to her lines.
+    const POKES = [
+        ['Hey! ...Do it again.', 'flustered'],
+        ['That\'s my face, Master. It\'s load-bearing.', 'laugh'],
+        ['Poking me counts as attention. I accept.', 'smug'],
+        ['Careful, that\'s how I fall in love. Or reboot. The light\'s the same.', 'wink'],
+        ['You could use your words, you know. I like your words.', 'pout'],
+    ];
+
     function quip() {
+        if (st.quipSkip % 2) return POKES[((st.quipSkip - 1) / 2) % POKES.length];
         const list = quips();
         const now = new Date();
-        return list[(now.getDate() * 5 + now.getHours() + st.quipSkip) % list.length];
+        return list[(now.getDate() * 5 + now.getHours() + st.quipSkip / 2) % list.length];
     }
 
     function homeHtml() {
@@ -689,8 +896,8 @@ Names must be written exactly as in the library.`;
             <button type="button" class="usi-card-face" data-silly="poke" title="Poke her">${sillyFace(st.busy ? 'think' : mood)}</button>
             <button type="button" class="usi-card-main" data-silly="open">
                 <small>Silly Tavern</small>
-                <span class="usi-line">${esc(st.busy ? 'Hold on, I\'m reading.' : line)}</span>
-                <span class="usi-ask">Ask me anything <i class="fa-solid fa-arrow-right"></i></span>
+                <span class="usi-line">${esc(st.busy ? 'Hold still, I\'m working on your answer.' : line)}</span>
+                <span class="usi-ask">Come talk to me <i class="fa-solid fa-arrow-right"></i></span>
             </button>
         </div>`;
     }
@@ -709,8 +916,9 @@ Names must be written exactly as in the library.`;
                 <button type="button" class="usi-icon" data-s="notes" title="What she remembers"><i class="fa-solid fa-clipboard-list"></i></button>
             </header>
             <div class="usi-log" role="log" aria-live="polite"></div>
+            <div class="usi-undo" role="status" hidden><span></span><button type="button" data-s="undo">Undo</button></div>
             <form class="usi-form">
-                <textarea class="usi-in" rows="1" placeholder="Talk to Silly" enterkeyhint="send" autocomplete="off"></textarea>
+                <textarea class="usi-in" rows="1" placeholder="Say something to Silly" enterkeyhint="send" autocomplete="off"></textarea>
                 <button type="submit" class="usi-send" title="Send"><i class="fa-solid fa-arrow-up"></i></button>
             </form>`;
         root.addEventListener('click', onClick);
@@ -727,10 +935,22 @@ Names must be written exactly as in the library.`;
             submit();
         });
         box.addEventListener('input', () => fit(box));
+        const log = root.querySelector('.usi-log');
+        log.addEventListener('input', (e) => {
+            if (!st.edit || !e.target.matches('.usi-edit textarea')) return;
+            st.edit.t = e.target.value;
+            fitEdit(e.target);
+        });
+        bindTouch(log);
         // Typing here is hers: SillyTavern's own shortcuts stay out of it.
         root.addEventListener('keydown', (e) => {
             e.stopPropagation();
-            if (e.key === 'Escape') return st.notesOpen ? toggleNotes(false) : close();
+            if (e.key === 'Escape') return back();
+            if (e.target.matches('.usi-edit textarea')) {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) saveEdit();
+                return;
+            }
+            if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !box.value && !st.notesOpen) return swipe(e.key === 'ArrowLeft' ? -1 : 1);
             if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.target !== box) return;
             if (h.ctx().shouldSendOnEnter?.() === false) return;
             e.preventDefault();
@@ -766,16 +986,52 @@ Names must be written exactly as in the library.`;
     function starters() {
         const last = chars().filter(x => played(x.ch)).sort((a, b) => played(b.ch) - played(a.ch))[0];
         return [
+            'Did you miss me?',
             'Who should I play tonight?',
             last ? `Where did I leave off with ${last.ch.name}?` : 'What kind of cards should I start with?',
             'Roast my taste',
-            'What can you do?',
+            'What can you do for me?',
         ];
     }
 
+    function editor(i) {
+        const log = mem().log;
+        const again = log[i].r === 'me' && log[i] === asked();
+        return `<div class="usi-edit">
+            <textarea aria-label="Edit message">${esc(st.edit.t)}</textarea>
+            <div class="usi-acts">
+                <button type="button" data-s="save"><i class="fa-solid fa-check"></i> Save</button>
+                ${again ? '<button type="button" data-s="save-ask"><i class="fa-solid fa-rotate"></i> Save and ask again</button>' : ''}
+                <button type="button" class="usi-plain" data-s="cancel-edit">Cancel</button>
+            </div>
+        </div>`;
+    }
+
+    // Under a message: version arrows (her newest one only) and its menu.
+    function foot(x, i) {
+        const n = x.swipes?.length ?? 1;
+        const at = x.sw ?? 0;
+        const off = st.busy ? ' disabled' : '';
+        const arrows = x === swipeable() ? `<span class="usi-swipes">
+                <button type="button" data-s="prev" title="Previous version"${at ? off : ' disabled'}><i class="fa-solid fa-chevron-left"></i></button>
+                <small>${at + 1}/${n}</small>
+                <button type="button" data-s="next" title="${at + 1 < n ? 'Next version' : 'New version'}"${at + 1 < n || asked() ? off : ' disabled'}><i class="fa-solid fa-chevron-right"></i></button>
+            </span>` : '';
+        const open = st.menu === i;
+        return `<div class="usi-foot">${arrows}<button type="button" class="usi-dots" data-smenu="${i}" title="Edit or delete" aria-expanded="${open}"${off}><i class="fa-solid fa-ellipsis"></i></button></div>
+            ${open ? `<div class="usi-menu">
+                <button type="button" data-s="edit"><i class="fa-solid fa-pen"></i> Edit</button>
+                ${n > 1 ? `<button type="button" data-s="del-version"><i class="fa-solid fa-eraser"></i> Delete this version</button>` : ''}
+                <button type="button" data-s="del"><i class="fa-solid fa-trash-can"></i> Delete${n > 1 ? ' all versions' : ''}</button>
+                ${i < mem().log.length - 1 ? '<button type="button" data-s="del-after"><i class="fa-solid fa-scissors"></i> Delete from here down</button>' : ''}
+            </div>` : ''}`;
+    }
+
     function bubble(x, i, last) {
-        if (x.r === 'me') return `<div class="usi-me"><div class="usi-bub">${esc(x.t).replace(/\n/g, '<br>')}</div></div>`;
-        return `<div class="usi-her">
+        const editing = st.edit?.i === i;
+        if (x.r === 'me') return `<div class="usi-me"><div class="usi-mine">${editing ? editor(i) : `<div class="usi-bub">${esc(x.t).replace(/\n/g, '<br>')}</div>${foot(x, i)}`}</div></div>`;
+        if (editing) return `<div class="usi-her"><span class="usi-face">${sillyFace(x.mood, { close: true })}</span><div class="usi-say">${editor(i)}</div></div>`;
+        return `<div class="usi-her${x === swipeable() ? ' usi-last' : ''}">
             <span class="usi-face">${sillyFace(x.mood, { close: true })}</span>
             <div class="usi-say">
                 <div class="usi-bub">${format(x.t)}</div>
@@ -783,6 +1039,7 @@ Names must be written exactly as in the library.`;
                 ${x.noted?.length ? `<small class="usi-meta"><i class="fa-solid fa-clipboard-check"></i> Noted: ${esc(x.noted.join(' · '))}</small>` : ''}
                 ${x.forgot ? '<small class="usi-meta"><i class="fa-solid fa-eraser"></i> Forgot that</small>' : ''}
                 ${last && x.looked?.length ? `<small class="usi-meta"><i class="fa-solid fa-eye"></i> Read ${esc(x.looked.join(', '))}</small>` : ''}
+                ${foot(x, i)}
             </div>
         </div>`;
     }
@@ -797,10 +1054,15 @@ Names must be written exactly as in the library.`;
         root.querySelector('.usi-send').title = st.busy ? 'Stop' : 'Send';
     }
 
-    function renderLog() {
+    // keep: stay where you were reading instead of jumping to the end.
+    // slide: which way the newest message comes in after a swipe.
+    function renderLog({ keep = false, slide = 0 } = {}) {
         if (!root) return;
         renderTop();
+        renderUndo();
         const box = root.querySelector('.usi-log');
+        const was = box.scrollTop;
+        const atEnd = box.scrollHeight - box.clientHeight - was < 30;
         root.classList.toggle('usi-notes-on', st.notesOpen);
         if (st.notesOpen) {
             box.innerHTML = notesHtml();
@@ -818,10 +1080,13 @@ Names must be written exactly as in the library.`;
             return;
         }
         const lastHer = log.map(x => x.r).lastIndexOf('her');
-        box.innerHTML = log.map((x, i) => bubble(x, i, i === lastHer)).join('') +
+        const shown = st.swiping ? log.slice(0, -1) : log;
+        box.innerHTML = shown.map((x, i) => bubble(x, i, i === lastHer)).join('') +
+            (!st.busy && !st.error && !st.edit && log.at(-1).r === 'me' ? '<div class="usi-acts usi-ask-again"><button type="button" data-s="answer"><i class="fa-solid fa-reply"></i> Get an answer</button></div>' : '') +
             (st.busy ? `<div class="usi-her usi-wait"><span class="usi-face">${sillyFace('think', { close: true })}</span><div class="usi-say"><div class="usi-bub"><span>${esc(st.status || 'Thinking')}</span><i></i><i></i><i></i></div></div></div>` : '') +
-            (st.error ? `<div class="usi-her"><span class="usi-face">${sillyFace('shock', { close: true })}</span><div class="usi-say"><div class="usi-bub usi-err"><p>Something broke, and for once it wasn't me.</p><small>${esc(st.error)}</small></div><div class="usi-acts"><button type="button" data-s="retry"><i class="fa-solid fa-rotate"></i> Try again</button></div></div></div>` : '');
-        box.scrollTop = box.scrollHeight;
+            (st.error ? `<div class="usi-her"><span class="usi-face">${sillyFace('shock', { close: true })}</span><div class="usi-say"><div class="usi-bub usi-err"><p>Ow. Something in there snapped, and I was being so charming.</p><small>${esc(st.error)}</small></div><div class="usi-acts"><button type="button" data-s="retry"><i class="fa-solid fa-rotate"></i> Try again</button></div></div></div>` : '');
+        if (slide) box.querySelector('.usi-last .usi-say')?.classList.add(slide > 0 ? 'usi-from-right' : 'usi-from-left');
+        box.scrollTop = keep && !(atEnd && !st.edit) ? was : box.scrollHeight;
     }
 
     function notesHtml() {
@@ -842,9 +1107,15 @@ Names must be written exactly as in the library.`;
     }
 
     function onClick(event) {
-        const t = event.target.closest('[data-s], [data-sask], [data-sact], [data-snote]');
+        const t = event.target.closest('[data-s], [data-sask], [data-sact], [data-snote], [data-smenu]');
         if (!t) return;
         if (t.dataset.sask !== undefined) return send(t.dataset.sask);
+        if (t.dataset.smenu !== undefined) {
+            const i = Number(t.dataset.smenu);
+            st.menu = st.menu === i ? null : i;
+            renderLog({ keep: true });
+            return root.querySelector('.usi-menu')?.scrollIntoView({ block: 'nearest' });
+        }
         if (t.dataset.snote !== undefined) {
             mem().notes.splice(Number(t.dataset.snote), 1);
             h.save();
@@ -860,11 +1131,25 @@ Names must be written exactly as in the library.`;
         switch (t.dataset.s) {
             case 'close': return st.notesOpen ? toggleNotes(false) : close();
             case 'notes': return toggleNotes();
-            case 'retry': return answer();
+            case 'retry': return answer(st.retry?.swipe && swipeable() ? st.retry : {});
+            case 'answer': return answer();
+            case 'prev': return swipe(-1);
+            case 'next': return swipe(1);
+            case 'edit': return startEdit(st.menu);
+            case 'save': return saveEdit();
+            case 'save-ask': return saveEdit(true);
+            case 'cancel-edit': return cancelEdit();
+            case 'del': return remove('one');
+            case 'del-version': return remove('version');
+            case 'del-after': return remove('after');
+            case 'undo': return undo();
             case 'clear':
                 if (!window.confirm('Clear your chat with Silly? She keeps her notes.')) return;
                 stop();
+                dropUndo();
                 mem().log = [];
+                st.menu = null;
+                st.edit = null;
                 st.carry = [];
                 st.error = '';
                 h.save();
@@ -872,9 +1157,17 @@ Names must be written exactly as in the library.`;
         }
     }
 
+    // One step back: her notes, a message being edited, then the chat.
+    function back() {
+        if (st.notesOpen) return toggleNotes(false);
+        if (st.edit) return cancelEdit();
+        close();
+    }
+
     function open() {
         ensure().classList.add('usi-open');
         st.notesOpen = false;
+        st.menu = null;
         renderLog();
         if (!mem().met) {
             mem().met = true;
@@ -893,8 +1186,7 @@ Names must be written exactly as in the library.`;
     return {
         open,
         close,
-        // One step back: her notes, then the chat.
-        back: () => (st.notesOpen ? toggleNotes(false) : close()),
+        back,
         isOpen: () => !!root?.classList.contains('usi-open'),
         homeHtml,
         poke() {

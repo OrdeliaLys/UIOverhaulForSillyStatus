@@ -22,6 +22,8 @@
 .sif-shade { fill: #d9b9c9; fill-opacity: 0.7; }
 .sif-seam { fill: none; stroke: #b98fa3; stroke-opacity: 0.75; stroke-width: 1.7; stroke-linecap: round; }
 .sif-blush { fill: #ff7fa3; fill-opacity: 0.75; }
+.sif-hot { fill: #ff5f8f; fill-opacity: 0.42; }
+.sif-away .sif-look { transform: translate(3px, -2px); }
 .sif-white { fill: #1d1630; }
 .sif-iris { fill: var(--f-glow); }
 .sif-iris2 { fill: #d6fff9; fill-opacity: 0.55; }
@@ -145,13 +147,15 @@
     overflow-y: auto;
     overscroll-behavior: contain;
 }
-.usi-me, .usi-her { display: flex; margin-bottom: 14px; }
+.usi-me, .usi-her { display: flex; margin-bottom: 8px; }
 .usi-me { justify-content: flex-end; }
 .usi-her { align-items: flex-start; gap: 9px; }
 .usi-face { width: 38px; height: 38px; }
 .usi-say { min-width: 0; max-width: calc(100% - 60px); }
 .usi-bub { width: fit-content; max-width: 100%; padding: 10px 14px; border-radius: 18px; line-height: 1.48; overflow-wrap: anywhere; }
-.usi-me .usi-bub { max-width: 82%; border-bottom-right-radius: 6px; background: color-mix(in srgb, var(--c-accent) 72%, #150a2c); color: #fff; }
+.usi-mine { display: flex; flex-direction: column; align-items: flex-end; max-width: 82%; }
+.usi-mine:has(.usi-edit) { width: 100%; max-width: 100%; }
+.usi-me .usi-bub { border-bottom-right-radius: 6px; background: color-mix(in srgb, var(--c-accent) 72%, #150a2c); color: #fff; }
 .usi-her .usi-bub { border: 1px solid var(--c-line); border-top-left-radius: 6px; background: var(--c-card); }
 .usi-bub p { margin: 0; }
 .usi-bub p + p, .usi-bub ul + p, .usi-bub p + ul { margin-top: 8px; }
@@ -181,7 +185,7 @@
 @keyframes usi-dot { 0%, 70%, 100% { opacity: 0.25; } 35% { opacity: 1; } }
 
 .usi-hello { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100%; text-align: center; }
-.usi-big { width: min(230px, 58vw); aspect-ratio: 1; overflow: hidden; }
+.usi-big { width: min(230px, 46vw); aspect-ratio: 1; overflow: hidden; }
 .usi-hello p { max-width: 400px; margin: 16px 0 20px; font-size: 1.12em; line-height: 1.45; }
 .usi-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 
@@ -214,3 +218,46 @@
 .usi-note span { flex: 1; min-width: 0; line-height: 1.4; overflow-wrap: anywhere; }
 .usi-wide { width: 100%; min-height: 48px; margin: 4px 0 14px; border: 1px solid var(--c-line); border-radius: 14px; background: var(--c-card); }
 .usi-wide:disabled { opacity: 0.45; cursor: default; }
+
+/* versions, editing and deleting */
+.usi-foot { display: flex; align-items: center; gap: 2px; min-height: 34px; margin-left: -8px; color: var(--c-dim); }
+.usi-mine .usi-foot { margin: 0 -6px 0 0; }
+.usi-foot button { width: 40px; height: 34px; border: none; border-radius: 10px; background: none; }
+.usi-foot button:hover, .usi-dots[aria-expanded="true"] { background: rgba(255, 255, 255, 0.07) !important; }
+.usi-foot button:disabled { opacity: 0.3; cursor: default; background: none !important; }
+.usi-swipes { display: inline-flex; align-items: center; }
+.usi-swipes small { min-width: 26px; text-align: center; font-size: 0.82em; font-variant-numeric: tabular-nums; }
+.usi-menu { display: flex; flex-direction: column; width: max-content; max-width: 100%; margin: 2px 0 8px; padding: 5px; border: 1px solid var(--c-line); border-radius: 14px; background: var(--c-card); }
+.usi-menu button { min-height: 42px; padding: 0 14px 0 10px; border: none; border-radius: 10px; background: none; text-align: left; font-size: 0.94em; }
+.usi-menu button:hover { background: rgba(255, 255, 255, 0.07); }
+.usi-menu i { width: 24px; color: var(--c-dim); text-align: center; }
+.usi-say:has(.usi-edit) { flex: 1; max-width: none; }
+.usi-edit { width: 100%; margin-bottom: 8px; }
+#usi-root .usi-edit textarea {
+    display: block;
+    width: 100%;
+    min-height: 80px;
+    margin: 0;
+    padding: 11px 14px;
+    border: 1px solid var(--uio-accent-line, rgba(181, 108, 255, 0.45));
+    border-radius: 16px;
+    background: var(--c-card);
+    color: inherit;
+    font: inherit;
+    font-size: 16px;
+    line-height: 1.45;
+    resize: none;
+    outline: none;
+}
+.usi-acts .usi-plain { border-color: transparent; background: none; color: var(--c-dim) !important; }
+.usi-ask-again { justify-content: flex-end; }
+.usi-undo { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; width: calc(100% - 24px); max-width: 696px; margin: 0 auto; padding: 4px 6px 4px 16px; border: 1px solid var(--c-line); border-radius: 14px; background: #2a2634; font-size: 0.94em; }
+.usi-undo[hidden] { display: none; }
+.usi-undo button { min-height: 38px; padding: 0 14px; border: none; border-radius: 10px; background: none; color: var(--c-accent) !important; font-weight: 700; }
+.usi-last .usi-say { touch-action: pan-y; }
+@media (prefers-reduced-motion: no-preference) {
+    .usi-from-right { animation: usi-right 0.18s ease-out; }
+    .usi-from-left { animation: usi-left 0.18s ease-out; }
+}
+@keyframes usi-right { from { opacity: 0; transform: translateX(36px); } }
+@keyframes usi-left { from { opacity: 0; transform: translateX(-36px); } }
