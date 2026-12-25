@@ -4,7 +4,7 @@
 // a per-card Like Tracker. It only adds styles and small buttons: it never
 // moves SillyTavern's own elements, so other extensions keep working.
 
-const VERSION = '2.22.0';
+const VERSION = '2.23.0';
 const MODULE = 'ui_overhaul';
 
 import { createStage } from './stage.js';
@@ -892,7 +892,7 @@ function buildSettings() {
                     <button type="button" class="menu_button" id="uio-reset-all" title="Set every count to zero"><i class="fa-solid fa-trash-can"></i> Reset all</button>
                 </div>
                 <b>Silly Tavern</b>
-                <small class="uio-muted">The robot girl who knows your cards, chats and taste. Ask her anything about your setup.</small>
+                <small class="uio-muted">The robot girl who knows your cards, chats and taste, and would like your attention, please.</small>
                 <div class="uio-presets">
                     <button type="button" class="menu_button" id="uio-silly"><i class="fa-solid fa-robot"></i> Talk to Silly</button>
                 </div>

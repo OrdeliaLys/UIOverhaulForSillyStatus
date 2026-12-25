@@ -22,6 +22,8 @@
 .sif-shade { fill: #d9b9c9; fill-opacity: 0.7; }
 .sif-seam { fill: none; stroke: #b98fa3; stroke-opacity: 0.75; stroke-width: 1.7; stroke-linecap: round; }
 .sif-blush { fill: #ff7fa3; fill-opacity: 0.75; }
+.sif-hot { fill: #ff5f8f; fill-opacity: 0.42; }
+.sif-away .sif-look { transform: translate(3px, -2px); }
 .sif-white { fill: #1d1630; }
 .sif-iris { fill: var(--f-glow); }
 .sif-iris2 { fill: #d6fff9; fill-opacity: 0.55; }
@@ -183,7 +185,7 @@
 @keyframes usi-dot { 0%, 70%, 100% { opacity: 0.25; } 35% { opacity: 1; } }
 
 .usi-hello { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100%; text-align: center; }
-.usi-big { width: min(230px, 58vw); aspect-ratio: 1; overflow: hidden; }
+.usi-big { width: min(230px, 46vw); aspect-ratio: 1; overflow: hidden; }
 .usi-hello p { max-width: 400px; margin: 16px 0 20px; font-size: 1.12em; line-height: 1.45; }
 .usi-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 

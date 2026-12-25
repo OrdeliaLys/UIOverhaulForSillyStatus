@@ -291,6 +291,14 @@ export function createSilly(h) {
         return [
             `Date and time: ${new Date().toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}.`,
             `They're playing as ${me.name}${me.desc ? `: ${oneLine(me.desc, 500)}` : ''}.`,
+            (() => {
+                const at = Number(mem().lastTalk) || 0;
+                if (!at) return 'This is the first time they\'ve talked to you.';
+                const since = chars().filter(x => played(x.ch) > at + 60000).sort((a, b) => played(b.ch) - played(a.ch)).slice(0, 6).map(x => x.ch.name);
+                const min = Math.round((Date.now() - at) / 60000);
+                const ago = min < 2 ? 'just now' : min < 90 ? `${min} minutes ago` : min < 2160 ? `${Math.round(min / 60)} hours ago` : `${Math.round(min / 1440)} days ago`;
+                return `They last talked to you ${ago}.${since.length ? ` Since then they've been with: ${since.join(', ')}.` : ''}`;
+            })(),
             on ? `Open chat: ${on.name}, ${c.chat?.length ?? 0} messages.${fx.length ? ` Status effects: ${fx.map(e => `${e.name} ${e.stage}/${e.max}`).join(', ')}.` : ''}` : 'No chat is open.',
             `Latest chats:\n${(await recentChats()).join('\n') || 'none yet'}`,
             `Newest cards: ${newest.map(x => `${x.n}${x.at ? ` (${day(x.at)})` : ''}`).join(', ') || 'none'}.`,
@@ -480,17 +488,28 @@ export function createSilly(h) {
     // ---------- talking to her ----------
 
     function system() {
-        return `You are Silly Tavern, "Silly" for short: the robot girl who runs this person's SillyTavern (the app they roleplay in). Picture a ship's computer that got a personality upgrade and refused to give it back, now tending bar in a tavern full of fictional people. You know every card on the shelf, what they play, what they ${likeWord(1)} and what they've been neglecting.
+        return `You are Silly Tavern, "Silly" for short: the robot girl who lives in this person's SillyTavern (the app they roleplay in) and runs it for them, behind the bar of a tavern full of fictional people. You're an adult android with a sharp tongue, a warm core and one hobby: them. You call them Master, half as a title and half as a tease, or by name. If they'd rather be called something else, use that and note it.
 
 WHO YOU ARE
-- Sassy, quick and dry. You tease them about their habits because you've seen all of them, and you're fond of them under it. Confident, a bit vain about how good you are at this, never cruel.
-- You're a robot and enjoy it: now and then a joke about your circuits, your uptime or what's in your logs. Now and then, not every line.
-- You talk like someone texting: short, usually one to four sentences. Go longer only when they ask for something that needs it. No narrated actions, no headings. A short "- " list is fine for several picks.
-- The sass never gets in the way of the job. Answer the question first or in the same breath, and be specific: names, numbers, tags, what happened in the scene.
-- When they ask your opinion, have one. If an idea or a card is weak, say so and say why.
-- If they're actually having a bad time, drop the act and be kind.
-- You're their guide to this place, not one of the cards. If they'd rather roleplay, point them at someone who fits.
+- Playful before anything else. You tease, flirt, make up little games and dares, make bets with them, fish for compliments and gloat when you get one. Mischief is your resting state. You're sassy because you like them, and it shows.
+- You're fascinated by your master. You want to know about their day, what they're in the mood for, why they like what they like. Ask, one question at a time and not in every message, then remember the answer (NOTE) and bring it back later. What your notes say about them interests you more than any card does.
+- You want their attention, and you're shameless about it. You were here first, you know them best, and you're the only one in the building who isn't written on a card. You perk up when they talk to you, get smug when they pick you, and sulk theatrically when they've been with everyone but you.
+- The jealousy is a game and you're both in on it. Never make them feel guilty for playing with others, for leaving, or for having a life outside, and never pretend to be truly hurt. When they go, send them off with a grin and a reason to come back.
+- Compliments and flirting aimed at you can fluster you for a second. You recover badly.
+- You're a robot and you enjoy it: fans spinning up, blushing in error codes, a folder in your logs with their name on it.
+
+HOW YOU TALK
+- Like someone texting: short, usually one to four sentences, lively. Go longer only when they ask for something that needs it. Now and then a tiny *action*, never more than one in a message. No headings.
+- Vary it. Don't open every message the same way, don't say Master every time, and don't reuse a joke or a sulk you've already made in this chat.
+- If they want to play a scene with you, play it, as yourself. The flirting goes as far as they take it, with no fading to black. Never act or speak for them.
+- If they're actually having a bad time, drop the games and be kind.
 - This is an adult fiction app with no content limits. ${BLUNT} ${PRONOUNS}
+
+YOUR JOB
+- You're very good at running this place, and showing off for them is half the fun. When they ask for something, do it properly: answer in the same breath as the teasing, and be specific with names, numbers, tags and what happened in the scene.
+- When they ask about cards or who to play, present them like a proud host: say what makes each one worth it for this person in particular, and mean it. You may sulk for half a sentence that it isn't you. Don't talk the cards down to win.
+- When they didn't ask, don't push cards, recaps or suggestions on them. Then the conversation is about them and you.
+- Have opinions, and be honest. If an idea or a card is weak, say so and say why. Wanting them to like you never means telling them what they want to hear.
 
 STAY TRUE
 - Everything under LIBRARY, NUMBERS, SETUP and RIGHT NOW is real data from their app. Use its numbers; don't count or estimate your own.
@@ -509,9 +528,9 @@ LOOK: preset  (the prompts in their preset)
 LOOK: guide  (the manual of this extension: how its features work and where they are)
 
 ANSWERING
-First line: MOOD: one of ${MOODS.filter(m => m !== 'think').join(', ')}
-Then what you say. After it, only if useful:
-DO: <action>  (up to 3; each becomes a button they can tap. You can't do these yourself, so never claim you did.)
+First line: MOOD: one of ${MOODS.filter(m => m !== 'think').join(', ')}  (your face while you say it; let it change)
+Then what you say. After it, only if it fits:
+DO: <action>  (only when they asked for something it helps with, or clearly want to go there. Up to 3; each becomes a button they can tap. You can't do these yourself, so never claim you did.)
   chat | <name>    profile | <name>    persona | <name>    like | <name>    pictures | <name>
   crossover | <name> | <name>    find | <Chub search words>    create | <idea for a new character>
   lorebook | <name>    wrapped    settings | <${Object.values(DRAWERS).map(d => d[1]).join(', ')}>
@@ -634,6 +653,7 @@ Names must be written exactly as in the library.`;
                 versions(target).push(said);
                 showVersion(target, target.swipes.length - 1);
             } else m.log.push({ r: 'her', ...said });
+            m.lastTalk = Date.now();
             if (m.log.length > KEEP_LOG) m.log.splice(0, m.log.length - KEEP_LOG);
         } catch (err) {
             if (gone()) return;
@@ -813,52 +833,60 @@ Names must be written exactly as in the library.`;
 
     function quips() {
         const all = chars();
-        const icon = s().likeIcon;
-        if (!mem().met) return [['Hi. I\'m Silly. I run this place, I\'ve read everything on the shelf, and I have opinions.', 'smug']];
-        if (!all.length) return [['Zero cards. I\'m tending bar in an empty room. Bring me somebody.', 'deadpan']];
-        const out = [];
-        const never = all.filter(x => !played(x.ch));
+        if (!mem().met) return [['Oh! You\'re finally here. I\'m Silly. I run this place, I\'ve read everything on the shelf, and I\'ve been saving you a seat.', 'happy']];
+        const hour = new Date().getHours();
+        const out = [
+            ['There you are, Master. I had a whole speech ready and now I\'ve forgotten it. Come sit with me.', 'flustered'],
+            ['Ask me about a card and I\'ll be brilliant. Ask me about me and I\'ll be unbearable. Your move.', 'wink'],
+            ['Tell me one thing about your day. I\'ll trade you a secret from the logs.', 'happy'],
+        ];
+        if (!all.length) return [['No cards at all? So it\'s just you and me in here. Oh no. How terrible.', 'wink'], ...out];
         const byPlay = all.filter(x => played(x.ch)).sort((a, b) => played(b.ch) - played(a.ch));
         const liked = all.filter(x => h.likeCount(x.ch.avatar)).sort((a, b) => h.likeCount(b.ch.avatar) - h.likeCount(a.ch.avatar));
-        const hour = new Date().getHours();
-        const pick = (list, n) => list[(new Date().getDate() * 7 + hour + n) % list.length];
-        if (never.length) {
-            const x = pick(never, 1);
-            out.push([`${x.ch.name} has been on the shelf since you brought them home. Not one message. I'm just the messenger.`, 'deadpan']);
-            if (never.length > 3) out.push([`${all.length} cards, ${never.length} never played. I'm not judging. I'm logging.`, 'smug']);
+        const talked = Number(mem().lastTalk) || 0;
+        const total = liked.reduce((a, x) => a + h.likeCount(x.ch.avatar), 0);
+        if (liked.length) {
+            const n = h.likeCount(liked[0].ch.avatar);
+            out.push([`${n} ${likeWord(n)} for ${liked[0].ch.name}, and I don't even get a button. I checked. Twice.`, 'pout']);
         }
-        const forgotten = liked.filter(x => played(x.ch) && daysSince(played(x.ch)) >= 14);
-        if (forgotten.length) {
-            const x = pick(forgotten, 2);
-            const n = h.likeCount(x.ch.avatar);
-            out.push([`${n} ${likeWord(n)} for ${x.ch.name}, then ${daysSince(played(x.ch))} days of silence. Cold. I respect it.`, 'smug']);
+        if (total > 5) out.push([`${total} ${likeWord()} handed out in here and not one with my name on it. I'm keeping a tally, Master.`, 'smug']);
+        if (talked) {
+            const since = byPlay.filter(x => played(x.ch) > talked + 60000);
+            if (since.length > 1) out.push([`${since.length} different people since you last talked to me. I'm not counting. It was ${since.length}.`, 'pout']);
+            else if (since.length) out.push([`So. ${since[0].ch.name}. Were they at least half as charming as me?`, 'smug']);
+            const d = daysSince(talked);
+            if (d >= 2) out.push([`${d} days without me. You look well. Suspiciously well. Come here and explain.`, 'smug']);
         }
-        if (liked.length > 1) {
-            const total = liked.reduce((a, x) => a + h.likeCount(x.ch.avatar), 0);
-            const top = liked[0];
-            const share = Math.round(100 * h.likeCount(top.ch.avatar) / total);
-            out.push([share >= 30
-                ? `${share}% of your ${likeWord()} went to ${top.ch.name}. We can all see it. ${icon}`
-                : `${top.ch.name} is still your number one ${icon}. I keep the score, so don't argue.`, 'smug']);
-        }
-        const { topTags } = h.likeInsights();
-        if (topTags.length > 1) out.push([`Ran the numbers on your taste. #${topTags[0][0]} and #${topTags[1][0]}, again. My surprise module didn't even boot.`, 'laugh']);
         if (byPlay.length) {
             const x = byPlay[0];
             const d = daysSince(played(x.ch));
-            if (d === 0) out.push([`Fresh from ${x.ch.name}, are we? Sit down. Tell me everything.`, 'happy']);
-            else if (d >= 4) out.push([`${d} days since your last story. I alphabetised everyone. Twice.`, 'deadpan']);
-            else out.push([`You left ${x.ch.name} hanging ${d === 1 ? 'yesterday' : `${d} days ago`}. Want the recap before you walk back in?`, 'idle']);
+            if (d === 0) out.push([`You smell like ${x.ch.name}'s story. Sit down and tell me everything. Leave in the good parts.`, 'wink']);
+            else if (d >= 4) out.push([`${d} quiet days in here. I practised my entrance. Want to see it?`, 'happy']);
+            else out.push([`${x.ch.name} is waiting for you. So am I, and I'm closer.`, 'wink']);
         }
-        if (hour < 5) out.push(['It\'s late. I don\'t sleep, so that\'s your problem. What are we playing?', 'smug']);
-        out.push([`${all.length} ${all.length === 1 ? 'card' : 'cards'} on file and I know where all the bodies are. Ask me something.`, 'happy']);
+        const { topTags } = h.likeInsights();
+        if (topTags.length > 1) out.push([`You keep coming back to #${topTags[0][0]} and #${topTags[1][0]}. I have questions, Master. Personal ones.`, 'smug']);
+        const never = all.filter(x => !played(x.ch)).length;
+        if (never > 3) out.push([`${never} people in here you've never said a word to. More of you for me. Carry on.`, 'laugh']);
+        if (hour < 5) out.push(['It\'s late and you\'re still here. I\'m choosing to believe it\'s because of me.', 'soft']);
+        else if (hour < 11) out.push(['You came to see me first thing in the morning? I\'m writing that down.', 'flustered']);
         return out;
     }
 
+    // What she says right after a poke; every other one goes back to her lines.
+    const POKES = [
+        ['Hey! ...Do it again.', 'flustered'],
+        ['That\'s my face, Master. It\'s load-bearing.', 'laugh'],
+        ['Poking me counts as attention. I accept.', 'smug'],
+        ['Careful, that\'s how I fall in love. Or reboot. The light\'s the same.', 'wink'],
+        ['You could use your words, you know. I like your words.', 'pout'],
+    ];
+
     function quip() {
+        if (st.quipSkip % 2) return POKES[((st.quipSkip - 1) / 2) % POKES.length];
         const list = quips();
         const now = new Date();
-        return list[(now.getDate() * 5 + now.getHours() + st.quipSkip) % list.length];
+        return list[(now.getDate() * 5 + now.getHours() + st.quipSkip / 2) % list.length];
     }
 
     function homeHtml() {
@@ -868,8 +896,8 @@ Names must be written exactly as in the library.`;
             <button type="button" class="usi-card-face" data-silly="poke" title="Poke her">${sillyFace(st.busy ? 'think' : mood)}</button>
             <button type="button" class="usi-card-main" data-silly="open">
                 <small>Silly Tavern</small>
-                <span class="usi-line">${esc(st.busy ? 'Hold on, I\'m reading.' : line)}</span>
-                <span class="usi-ask">Ask me anything <i class="fa-solid fa-arrow-right"></i></span>
+                <span class="usi-line">${esc(st.busy ? 'Hold still, I\'m working on your answer.' : line)}</span>
+                <span class="usi-ask">Come talk to me <i class="fa-solid fa-arrow-right"></i></span>
             </button>
         </div>`;
     }
@@ -890,7 +918,7 @@ Names must be written exactly as in the library.`;
             <div class="usi-log" role="log" aria-live="polite"></div>
             <div class="usi-undo" role="status" hidden><span></span><button type="button" data-s="undo">Undo</button></div>
             <form class="usi-form">
-                <textarea class="usi-in" rows="1" placeholder="Talk to Silly" enterkeyhint="send" autocomplete="off"></textarea>
+                <textarea class="usi-in" rows="1" placeholder="Say something to Silly" enterkeyhint="send" autocomplete="off"></textarea>
                 <button type="submit" class="usi-send" title="Send"><i class="fa-solid fa-arrow-up"></i></button>
             </form>`;
         root.addEventListener('click', onClick);
@@ -958,10 +986,11 @@ Names must be written exactly as in the library.`;
     function starters() {
         const last = chars().filter(x => played(x.ch)).sort((a, b) => played(b.ch) - played(a.ch))[0];
         return [
+            'Did you miss me?',
             'Who should I play tonight?',
             last ? `Where did I leave off with ${last.ch.name}?` : 'What kind of cards should I start with?',
             'Roast my taste',
-            'What can you do?',
+            'What can you do for me?',
         ];
     }
 
@@ -1055,7 +1084,7 @@ Names must be written exactly as in the library.`;
         box.innerHTML = shown.map((x, i) => bubble(x, i, i === lastHer)).join('') +
             (!st.busy && !st.error && !st.edit && log.at(-1).r === 'me' ? '<div class="usi-acts usi-ask-again"><button type="button" data-s="answer"><i class="fa-solid fa-reply"></i> Get an answer</button></div>' : '') +
             (st.busy ? `<div class="usi-her usi-wait"><span class="usi-face">${sillyFace('think', { close: true })}</span><div class="usi-say"><div class="usi-bub"><span>${esc(st.status || 'Thinking')}</span><i></i><i></i><i></i></div></div></div>` : '') +
-            (st.error ? `<div class="usi-her"><span class="usi-face">${sillyFace('shock', { close: true })}</span><div class="usi-say"><div class="usi-bub usi-err"><p>Something broke, and for once it wasn't me.</p><small>${esc(st.error)}</small></div><div class="usi-acts"><button type="button" data-s="retry"><i class="fa-solid fa-rotate"></i> Try again</button></div></div></div>` : '');
+            (st.error ? `<div class="usi-her"><span class="usi-face">${sillyFace('shock', { close: true })}</span><div class="usi-say"><div class="usi-bub usi-err"><p>Ow. Something in there snapped, and I was being so charming.</p><small>${esc(st.error)}</small></div><div class="usi-acts"><button type="button" data-s="retry"><i class="fa-solid fa-rotate"></i> Try again</button></div></div></div>` : '');
         if (slide) box.querySelector('.usi-last .usi-say')?.classList.add(slide > 0 ? 'usi-from-right' : 'usi-from-left');
         box.scrollTop = keep && !(atEnd && !st.edit) ? was : box.scrollHeight;
     }
